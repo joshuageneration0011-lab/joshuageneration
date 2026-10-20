@@ -72,6 +72,7 @@ const SUBSCRIBERS_FILE = path.join(DATA_DIR, 'subscribers.json');
 const SA_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'sa_subscribers.json');
 const SD_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'sd_subscribers.json');
 const OLD_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'old_subscribers.json');
+const EMAIL_HISTORY_FILE = path.join(DATA_DIR, 'email_history.json');
 const TESTIMONIES_FILE = path.join(DATA_DIR, 'testimonies.json');
 const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
 const DEFAULTS_FILE = path.resolve(__dirname, 'default_data.json');
@@ -554,6 +555,57 @@ function initLocalData() {
     fs.writeFileSync(OLD_SUBSCRIBERS_FILE, JSON.stringify([], null, 2), 'utf-8');
     console.log('Initialized local Old Website subscribers database.');
   }
+  if (!fs.existsSync(EMAIL_HISTORY_FILE)) {
+    fs.writeFileSync(EMAIL_HISTORY_FILE, JSON.stringify([], null, 2), 'utf-8');
+    console.log('Initialized local email history database.');
+  }
+}
+
+// --- Email History Helper ---
+async function recordEmailHistory({ subject, htmlBody, recipientType, recipientCount, sendMode, testEmail, status = 'sent' }) {
+  const id = `eh_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+  const sentAt = new Date().toISOString();
+  const item = {
+    id,
+    subject,
+    html_body: htmlBody,
+    recipient_type: recipientType,
+    recipient_count: recipientCount || 0,
+    send_mode: sendMode || 'broadcast',
+    test_email: testEmail || null,
+    sent_at: sentAt,
+    status: status || 'sent'
+  };
+
+  try {
+    if (pool) {
+      await pool.query(
+        `INSERT INTO subscriber_email_history (id, subject, html_body, recipient_type, recipient_count, send_mode, test_email, sent_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, subject, htmlBody, recipientType, recipientCount || 0, sendMode || 'broadcast', testEmail || null, sentAt, status || 'sent']
+      );
+    }
+  } catch (err) {
+    console.error('[Email History] DB insert error:', err.message);
+  }
+
+  try {
+    let history = [];
+    if (fs.existsSync(EMAIL_HISTORY_FILE)) {
+      try {
+        history = JSON.parse(fs.readFileSync(EMAIL_HISTORY_FILE, 'utf-8'));
+      } catch (e) {
+        history = [];
+      }
+    }
+    history.unshift(item);
+    if (history.length > 500) history = history.slice(0, 500);
+    fs.writeFileSync(EMAIL_HISTORY_FILE, JSON.stringify(history, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('[Email History] File write error:', err.message);
+  }
+
+  return item;
 }
 
 // --- Combined DB Initializer ---
@@ -619,6 +671,19 @@ async function initDb() {
           last_name VARCHAR,
           is_active BOOLEAN DEFAULT TRUE,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS subscriber_email_history (
+          id VARCHAR PRIMARY KEY,
+          subject TEXT NOT NULL,
+          html_body TEXT NOT NULL,
+          recipient_type VARCHAR NOT NULL,
+          recipient_count INT DEFAULT 0,
+          send_mode VARCHAR DEFAULT 'broadcast',
+          test_email VARCHAR,
+          sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          status VARCHAR DEFAULT 'sent'
         );
       `);
       try {
@@ -1954,6 +2019,16 @@ Joshua's Generation`;
         console.error('[Bulk Email] Background broadcaster encountered an error:', err);
       });
 
+      await recordEmailHistory({
+        subject,
+        htmlBody,
+        recipientType: 'subscribers',
+        recipientCount: subscribers.length,
+        sendMode: testEmail ? 'test' : 'broadcast',
+        testEmail: testEmail || null,
+        status: 'sent'
+      });
+
       return sendJson(res, 202, { success: true, count: subscribers.length, message: `Broadcasting email to ${subscribers.length} active subscribers in the background.` });
     } catch (err) {
       console.error('Bulk email sending setup failed:', err);
@@ -2080,6 +2155,16 @@ Joshua's Generation`;
         console.log(`[SA Bulk Email] Broadcaster complete. Sent to: ${subscribers.length}. Success: ${successCount}, Failed: ${failCount}`);
       })().catch(err => {
         console.error('[SA Bulk Email] Background broadcaster encountered an error:', err);
+      });
+
+      await recordEmailHistory({
+        subject,
+        htmlBody,
+        recipientType: 'sa',
+        recipientCount: subscribers.length,
+        sendMode: testEmail ? 'test' : 'broadcast',
+        testEmail: testEmail || null,
+        status: 'sent'
       });
 
       return sendJson(res, 202, { success: true, count: subscribers.length, message: `Broadcasting email to ${subscribers.length} South Africa subscribers in the background.` });
@@ -2210,6 +2295,16 @@ Joshua's Generation`;
         console.error('[SD Bulk Email] Background broadcaster encountered an error:', err);
       });
 
+      await recordEmailHistory({
+        subject,
+        htmlBody,
+        recipientType: 'sd',
+        recipientCount: subscribers.length,
+        sendMode: testEmail ? 'test' : 'broadcast',
+        testEmail: testEmail || null,
+        status: 'sent'
+      });
+
       return sendJson(res, 202, { success: true, count: subscribers.length, message: `Broadcasting email to ${subscribers.length} Sons & Daughters subscribers in the background.` });
     } catch (err) {
       console.error('SD Bulk email sending setup failed:', err);
@@ -2338,9 +2433,87 @@ Joshua's Generation`;
         console.error('[Old Subscribers Bulk Email] Background broadcaster encountered an error:', err);
       });
 
+      await recordEmailHistory({
+        subject,
+        htmlBody,
+        recipientType: 'old',
+        recipientCount: subscribers.length,
+        sendMode: testEmail ? 'test' : 'broadcast',
+        testEmail: testEmail || null,
+        status: 'sent'
+      });
+
       return sendJson(res, 202, { success: true, count: subscribers.length, message: `Broadcasting email to ${subscribers.length} old website subscribers in the background.` });
     } catch (err) {
       console.error('Old subscribers bulk email sending setup failed:', err);
+      return sendJson(res, 500, { error: 'Internal Server Error' });
+    }
+  }
+
+  // --- GET Email History ---
+  if (pathname === '/api/admin/email-history' && method === 'GET') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    try {
+      const type = parsedUrl.searchParams.get('type');
+      if (pool) {
+        let query = 'SELECT * FROM subscriber_email_history';
+        const params = [];
+        if (type && type !== 'all') {
+          query += ' WHERE recipient_type = $1';
+          params.push(type);
+        }
+        query += ' ORDER BY sent_at DESC LIMIT 100';
+        const result = await pool.query(query, params);
+        return sendJson(res, 200, result.rows);
+      } else {
+        let history = [];
+        if (fs.existsSync(EMAIL_HISTORY_FILE)) {
+          try {
+            history = JSON.parse(fs.readFileSync(EMAIL_HISTORY_FILE, 'utf-8'));
+          } catch (e) {
+            history = [];
+          }
+        }
+        if (type && type !== 'all') {
+          history = history.filter(h => h.recipient_type === type);
+        }
+        history.sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
+        return sendJson(res, 200, history.slice(0, 100));
+      }
+    } catch (err) {
+      console.error('Fetch email history error:', err);
+      let history = [];
+      if (fs.existsSync(EMAIL_HISTORY_FILE)) {
+        try {
+          history = JSON.parse(fs.readFileSync(EMAIL_HISTORY_FILE, 'utf-8'));
+        } catch (e) {}
+      }
+      return sendJson(res, 200, history.slice(0, 100));
+    }
+  }
+
+  // --- DELETE Email History record ---
+  if (pathname.startsWith('/api/admin/email-history/') && method === 'DELETE') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    const id = pathname.split('/').pop();
+    try {
+      if (pool) {
+        await pool.query('DELETE FROM subscriber_email_history WHERE id = $1', [id]);
+      }
+      if (fs.existsSync(EMAIL_HISTORY_FILE)) {
+        let history = JSON.parse(fs.readFileSync(EMAIL_HISTORY_FILE, 'utf-8'));
+        history = history.filter(h => h.id !== id);
+        fs.writeFileSync(EMAIL_HISTORY_FILE, JSON.stringify(history, null, 2), 'utf-8');
+      }
+      return sendJson(res, 200, { success: true, message: 'History record deleted' });
+    } catch (err) {
+      console.error('Delete email history error:', err);
       return sendJson(res, 500, { error: 'Internal Server Error' });
     }
   }

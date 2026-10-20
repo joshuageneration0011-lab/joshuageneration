@@ -146,6 +146,18 @@ export interface Subscriber {
   created_at: string;
 }
 
+export interface SubscriberEmailHistory {
+  id: string;
+  subject: string;
+  html_body: string;
+  recipient_type: 'subscribers' | 'sa' | 'sd' | 'old' | string;
+  recipient_count: number;
+  send_mode: 'broadcast' | 'test';
+  test_email?: string | null;
+  sent_at: string;
+  status: string;
+}
+
 export interface FormField {
   id: string;
   label: string;

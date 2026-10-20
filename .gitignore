@@ -37,3 +37,10 @@ scripts/view_*.js
 # Private sermons and media files
 public/sermons/private_*
 public/thumbnails/private_*
+
+# Temporary scratch data dumps
+scratch/*.xlsx
+scratch/*.csv
+scratch/*.json
+!scratch/sample_sermon_wp.json
+scratch/*.txt

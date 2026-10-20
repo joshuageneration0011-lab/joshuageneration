@@ -11,7 +11,7 @@ import {
   Upload, ExternalLink, Link2, Copy,
   Check, AlertTriangle, RefreshCw, PenTool,
   Type, TrendingUp, Radio, Headphones,
-  Calendar, MapPin, Quote, Code, Move, Archive
+  Calendar, MapPin, Quote, Code, Move, Archive, History
 } from 'lucide-react';
 import { cn } from '@/utils/cn';
 import type { Subscriber, BlogPost, Book, Sermon, Donation, SermonAudio, Event, Testimony } from '@/types';
@@ -19,6 +19,7 @@ import { api, resolveApiUrl, type RedirectLink } from '@/utils/api';
 import { compressImage } from '@/utils/image';
 import { getSavedTestimonies, saveTestimony, deleteTestimony } from '@/data/testimonyStore';
 import { EmailPhotoModal, type EmailPhotoPosition } from '@/components/EmailPhotoModal';
+import { SubscriberEmailHistoryModal } from '@/components/SubscriberEmailHistoryModal';
 
 type AdminTab = 'dashboard' | 'users' | 'sermons' | 'sons-daughters-sermons' | 'partners-sermons' | 'books' | 'blog' | 'radio' | 'donations' | 'analytics' | 'prayer' | 'moderation' | 'settings' | 'events' | 'messages' | 'subscribers' | 'sa-subscribers' | 'sd-subscribers' | 'old-subscribers' | 'testimonies' | 'redirect-links' | 'form-builder';
 
@@ -468,6 +469,7 @@ function SubscribersTab() {
 
   // Bulk Email Composer State
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
@@ -684,6 +686,12 @@ function SubscribersTab() {
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button
+            onClick={() => setIsHistoryOpen(true)}
+            className="w-full sm:w-auto px-4 py-2.5 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center justify-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <History className="w-4 h-4 text-royal-blue-600" /> Email History
+          </button>
+          <button
             onClick={() => setIsComposerOpen(true)}
             className="w-full sm:w-auto px-4 py-2.5 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center justify-center gap-2 shadow-sm bg-white cursor-pointer"
           >
@@ -864,12 +872,21 @@ function SubscribersTab() {
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">Send a stylized newsletter template directly via ZeptoMail</p>
               </div>
-              <button 
-                onClick={() => setIsComposerOpen(false)}
-                className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-gray-250 hover:bg-gray-150 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer bg-white shadow-2xs"
+                >
+                  <History className="w-3.5 h-3.5 text-royal-blue-600" /> Sent History
+                </button>
+                <button 
+                  onClick={() => setIsComposerOpen(false)}
+                  className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Modal Body: Two columns layout */}
@@ -1073,6 +1090,18 @@ function SubscribersTab() {
           />
         </div>
       )}
+
+      {/* Email History Modal */}
+      <SubscriberEmailHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        initialType="subscribers"
+        onSelectToResend={({ subject, body }) => {
+          setEmailSubject(subject);
+          setEmailBody(body);
+          setIsComposerOpen(true);
+        }}
+      />
     </div>
   );
 }
@@ -1088,6 +1117,7 @@ function SASubscribersTab() {
 
   // Bulk Email Composer State
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
@@ -1295,6 +1325,12 @@ function SASubscribersTab() {
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
           <button
+            onClick={() => setIsHistoryOpen(true)}
+            className="px-4 py-2 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <History className="w-4 h-4 text-emerald-600" /> Email History
+          </button>
+          <button
             onClick={() => setIsComposerOpen(true)}
             className="px-4 py-2 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
           >
@@ -1441,12 +1477,21 @@ function SASubscribersTab() {
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">Send a stylized newsletter template directly to South Africa list</p>
               </div>
-              <button 
-                onClick={() => setIsComposerOpen(false)}
-                className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-gray-250 hover:bg-gray-150 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer bg-white shadow-2xs"
+                >
+                  <History className="w-3.5 h-3.5 text-emerald-600" /> Sent History
+                </button>
+                <button 
+                  onClick={() => setIsComposerOpen(false)}
+                  className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Modal Body: Two columns layout */}
@@ -1650,6 +1695,18 @@ function SASubscribersTab() {
           />
         </div>
       )}
+
+      {/* Email History Modal */}
+      <SubscriberEmailHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        initialType="sa"
+        onSelectToResend={({ subject, body }) => {
+          setEmailSubject(subject);
+          setEmailBody(body);
+          setIsComposerOpen(true);
+        }}
+      />
     </div>
   );
 }
@@ -1665,6 +1722,7 @@ function SDSubscribersTab() {
 
   // Bulk Email Composer State
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
@@ -1872,6 +1930,12 @@ function SDSubscribersTab() {
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
           <button
+            onClick={() => setIsHistoryOpen(true)}
+            className="px-4 py-2 border border-gray-255 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <History className="w-4 h-4 text-indigo-600" /> Email History
+          </button>
+          <button
             onClick={() => setIsComposerOpen(true)}
             className="px-4 py-2 border border-gray-255 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
           >
@@ -2018,12 +2082,21 @@ function SDSubscribersTab() {
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">Send a stylized newsletter template directly to Sons & Daughters list</p>
               </div>
-              <button 
-                onClick={() => setIsComposerOpen(false)}
-                className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-gray-250 hover:bg-gray-150 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer bg-white shadow-2xs"
+                >
+                  <History className="w-3.5 h-3.5 text-indigo-600" /> Sent History
+                </button>
+                <button 
+                  onClick={() => setIsComposerOpen(false)}
+                  className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Modal Body: Two columns layout */}
@@ -2227,6 +2300,18 @@ function SDSubscribersTab() {
           />
         </div>
       )}
+
+      {/* Email History Modal */}
+      <SubscriberEmailHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        initialType="sd"
+        onSelectToResend={({ subject, body }) => {
+          setEmailSubject(subject);
+          setEmailBody(body);
+          setIsComposerOpen(true);
+        }}
+      />
     </div>
   );
 }
@@ -2242,6 +2327,7 @@ function OldSubscribersTab() {
 
   // Bulk Email Composer State
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
@@ -2448,6 +2534,12 @@ function OldSubscribersTab() {
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button
+            onClick={() => setIsHistoryOpen(true)}
+            className="w-full sm:w-auto px-4 py-2.5 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center justify-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <History className="w-4 h-4 text-amber-600" /> Email History
+          </button>
+          <button
             onClick={() => setIsComposerOpen(true)}
             className="w-full sm:w-auto px-4 py-2.5 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center justify-center gap-2 shadow-sm bg-white cursor-pointer"
           >
@@ -2652,12 +2744,21 @@ function OldSubscribersTab() {
                 <h3 className="text-lg font-bold text-gray-900">Broadcast to Old Website Mail List</h3>
                 <p className="text-xs text-gray-500">Design and send bulk email to contacts imported from your former website</p>
               </div>
-              <button
-                onClick={() => setIsComposerOpen(false)}
-                className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-gray-250 hover:bg-gray-150 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer bg-white shadow-2xs"
+                >
+                  <History className="w-3.5 h-3.5 text-amber-600" /> Sent History
+                </button>
+                <button
+                  onClick={() => setIsComposerOpen(false)}
+                  className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2832,6 +2933,18 @@ function OldSubscribersTab() {
           </div>
         </div>
       )}
+
+      {/* Email History Modal */}
+      <SubscriberEmailHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        initialType="old"
+        onSelectToResend={({ subject, body }) => {
+          setEmailSubject(subject);
+          setEmailBody(body);
+          setIsComposerOpen(true);
+        }}
+      />
     </div>
   );
 }

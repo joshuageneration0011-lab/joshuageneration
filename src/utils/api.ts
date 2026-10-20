@@ -1,4 +1,4 @@
-import type { Subscriber, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission } from '../types';
+import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
   ? import.meta.env.VITE_API_BASE_URL
@@ -645,6 +645,18 @@ export const api = {
         headers: getHeaders(),
       });
       return (await handleResponse(res, 'Failed to delete old subscriber')).json();
+    },
+    async getEmailHistory(type?: string): Promise<SubscriberEmailHistory[]> {
+      const url = type ? `${API_BASE_URL}/api/admin/email-history?type=${encodeURIComponent(type)}` : `${API_BASE_URL}/api/admin/email-history`;
+      const res = await fetch(url, { headers: getHeaders() });
+      return (await handleResponse(res, 'Failed to fetch email history')).json();
+    },
+    async deleteEmailHistory(id: string): Promise<{ success: boolean; message: string }> {
+      const res = await fetch(`${API_BASE_URL}/api/admin/email-history/${id}`, {
+        method: 'DELETE',
+        headers: getHeaders(),
+      });
+      return (await handleResponse(res, 'Failed to delete email history record')).json();
     },
     async downloadSiteBackup(): Promise<void> {
       const res = await fetch(`${API_BASE_URL}/api/admin/backup/export`, { headers: getHeaders() });
