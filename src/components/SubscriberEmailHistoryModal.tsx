@@ -11,7 +11,7 @@ import { renderEmailPreviewHtml } from './AdminDashboard';
 interface SubscriberEmailHistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialType?: 'all' | 'subscribers' | 'sa' | 'sd' | 'old';
+  initialType?: 'all' | 'subscribers' | 'sa' | 'sd' | 'old' | 'midnight-prayer';
   onSelectToResend?: (email: { subject: string; body: string; recipientType?: string }) => void;
 }
 
@@ -23,7 +23,7 @@ export function SubscriberEmailHistoryModal({
 }: SubscriberEmailHistoryModalProps) {
   const [history, setHistory] = useState<SubscriberEmailHistory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'subscribers' | 'sa' | 'sd' | 'old'>(initialType);
+  const [activeFilter, setActiveFilter] = useState<'all' | 'subscribers' | 'sa' | 'sd' | 'old' | 'midnight-prayer'>(initialType);
   const [searchQuery, setSearchQuery] = useState('');
   const [previewItem, setPreviewItem] = useState<SubscriberEmailHistory | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
@@ -56,6 +56,8 @@ export function SubscriberEmailHistoryModal({
         return 'Sons & Daughters';
       case 'old':
         return 'Old Website List';
+      case 'midnight-prayer':
+        return 'Global Midnight Prayer';
       default:
         return 'Newsletter Subscribers';
     }
@@ -69,6 +71,8 @@ export function SubscriberEmailHistoryModal({
         return 'bg-purple-100 text-purple-800 border-purple-200';
       case 'old':
         return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      case 'midnight-prayer':
+        return 'bg-indigo-100 text-indigo-800 border-indigo-200';
       default:
         return 'bg-royal-blue-100 text-royal-blue-800 border-royal-blue-200';
     }
@@ -132,6 +136,8 @@ export function SubscriberEmailHistoryModal({
         res = await api.admin.sendSDBulkEmail(item.subject, item.html_body, testEmail);
       } else if (item.recipient_type === 'old') {
         res = await api.admin.sendOldBulkEmail(item.subject, item.html_body, testEmail);
+      } else if (item.recipient_type === 'midnight-prayer') {
+        res = await api.admin.sendMidnightPrayerBulkEmail(item.subject, item.html_body, testEmail);
       } else {
         res = await api.admin.sendBulkEmail(item.subject, item.html_body, testEmail);
       }
@@ -268,6 +274,17 @@ export function SubscriberEmailHistoryModal({
               )}
             >
               Old Website List
+            </button>
+            <button
+              onClick={() => setActiveFilter('midnight-prayer')}
+              className={cn(
+                "px-3 py-1.5 rounded-xl font-semibold transition-all cursor-pointer whitespace-nowrap border",
+                activeFilter === 'midnight-prayer'
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                  : "bg-white text-gray-600 border-gray-200 hover:bg-gray-100"
+              )}
+            >
+              Midnight Prayer
             </button>
           </div>
 

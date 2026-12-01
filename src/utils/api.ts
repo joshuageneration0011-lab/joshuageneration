@@ -1,4 +1,4 @@
-import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission } from '../types';
+import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission, RadioSession, RadioComment } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
   ? import.meta.env.VITE_API_BASE_URL
@@ -222,20 +222,123 @@ export const api = {
   },
 
   // Radio
-  async getRadio(): Promise<{ url: string; active: boolean }> {
+  async getRadio(): Promise<{
+    url: string;
+    active: boolean;
+    title?: string;
+    description?: string;
+    banner_url?: string;
+    current_session_id?: string;
+  }> {
     const res = await fetch(`${API_BASE_URL}/api/radio`);
     if (!res.ok) throw new Error('Failed to fetch radio settings');
     return res.json();
   },
 
-  async saveRadio(url: string, active: boolean): Promise<boolean> {
+  async saveRadio(
+    url: string,
+    active: boolean,
+    details?: {
+      title?: string;
+      description?: string;
+      banner_url?: string;
+      start_new_session?: boolean;
+    }
+  ): Promise<{
+    url: string;
+    active: boolean;
+    title?: string;
+    description?: string;
+    banner_url?: string;
+    current_session_id?: string;
+  }> {
     const res = await fetch(`${API_BASE_URL}/api/radio`, {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ url, active }),
+      body: JSON.stringify({ url, active, ...details }),
     });
     await handleResponse(res, 'Failed to save radio settings');
+    const data = await res.json();
+    return data.radio || { url, active, ...details };
+  },
+
+  async syncMixlrMetadata(url: string): Promise<{
+    title: string;
+    description: string;
+    banner_url: string;
+    is_mixlr_live: boolean;
+    username?: string;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/sync-mixlr?url=${encodeURIComponent(url)}`);
+    if (!res.ok) throw new Error('Failed to sync Mixlr metadata');
+    return res.json();
+  },
+
+  async getRadioSessions(): Promise<RadioSession[]> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/sessions`);
+    if (!res.ok) throw new Error('Failed to fetch radio sessions');
+    return res.json();
+  },
+
+  async deleteRadioSession(sessionId: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to delete radio session');
     return true;
+  },
+
+  async getRadioComments(sessionId?: string): Promise<{ session_id: string; comments: RadioComment[] }> {
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/api/radio/comments${query}`);
+    if (!res.ok) throw new Error('Failed to fetch radio comments');
+    return res.json();
+  },
+
+  async postRadioComment(userName: string, message: string, sessionId?: string): Promise<RadioComment> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/comments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        session_id: sessionId,
+        user_name: userName,
+        message,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to post comment');
+    }
+    const data = await res.json();
+    return data.comment;
+  },
+
+  async pinRadioComment(commentId: string, sessionId: string, isPinned: boolean): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/comments/pin`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        id: commentId,
+        session_id: sessionId,
+        is_pinned: isPinned,
+      }),
+    });
+    await handleResponse(res, 'Failed to pin radio comment');
+    return true;
+  },
+
+  async deleteRadioComment(commentId: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/radio/comments/${encodeURIComponent(commentId)}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to delete radio comment');
+    return true;
+  },
+
+  getRadioStreamUrl(): string {
+    return `${API_BASE_URL}/api/radio/stream`;
   },
 
   uploadFile(file: File, onProgress?: (pct: number) => void): Promise<string> {
@@ -645,6 +748,33 @@ export const api = {
         headers: getHeaders(),
       });
       return (await handleResponse(res, 'Failed to delete old subscriber')).json();
+    },
+    async getMidnightPrayerSubscribers(): Promise<Subscriber[]> {
+      const res = await fetch(`${API_BASE_URL}/api/admin/midnight-prayer/subscribers`, { headers: getHeaders() });
+      return (await handleResponse(res, 'Failed to fetch Midnight Prayer subscribers')).json();
+    },
+    async updateMidnightPrayerSubscriber(id: string, email: string, name?: string): Promise<{ success: boolean; email: string; name: string }> {
+      const res = await fetch(`${API_BASE_URL}/api/admin/midnight-prayer/subscribers/${id}`, {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify({ email, name }),
+      });
+      return (await handleResponse(res, 'Failed to update Midnight Prayer subscriber')).json();
+    },
+    async sendMidnightPrayerBulkEmail(subject: string, htmlBody: string, testEmail?: string): Promise<{ success: boolean; count: number; message: string }> {
+      const res = await fetch(`${API_BASE_URL}/api/admin/midnight-prayer/subscribers/email`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ subject, htmlBody, testEmail }),
+      });
+      return (await handleResponse(res, 'Failed to send Midnight Prayer bulk email')).json();
+    },
+    async deleteMidnightPrayerSubscriber(id: string): Promise<{ success: boolean; message: string }> {
+      const res = await fetch(`${API_BASE_URL}/api/admin/midnight-prayer/subscribers/${id}`, {
+        method: 'DELETE',
+        headers: getHeaders(),
+      });
+      return (await handleResponse(res, 'Failed to delete Midnight Prayer subscriber')).json();
     },
     async getEmailHistory(type?: string): Promise<SubscriberEmailHistory[]> {
       const url = type ? `${API_BASE_URL}/api/admin/email-history?type=${encodeURIComponent(type)}` : `${API_BASE_URL}/api/admin/email-history`;

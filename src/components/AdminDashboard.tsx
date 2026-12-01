@@ -14,14 +14,14 @@ import {
   Calendar, MapPin, Quote, Code, Move, Archive, History
 } from 'lucide-react';
 import { cn } from '@/utils/cn';
-import type { Subscriber, BlogPost, Book, Sermon, Donation, SermonAudio, Event, Testimony } from '@/types';
+import type { Subscriber, BlogPost, Book, Sermon, Donation, SermonAudio, Event, Testimony, RadioSession, RadioComment } from '@/types';
 import { api, resolveApiUrl, type RedirectLink } from '@/utils/api';
 import { compressImage } from '@/utils/image';
 import { getSavedTestimonies, saveTestimony, deleteTestimony } from '@/data/testimonyStore';
 import { EmailPhotoModal, type EmailPhotoPosition } from '@/components/EmailPhotoModal';
 import { SubscriberEmailHistoryModal } from '@/components/SubscriberEmailHistoryModal';
 
-type AdminTab = 'dashboard' | 'users' | 'sermons' | 'sons-daughters-sermons' | 'partners-sermons' | 'books' | 'blog' | 'radio' | 'donations' | 'analytics' | 'prayer' | 'moderation' | 'settings' | 'events' | 'messages' | 'subscribers' | 'sa-subscribers' | 'sd-subscribers' | 'old-subscribers' | 'testimonies' | 'redirect-links' | 'form-builder';
+type AdminTab = 'dashboard' | 'users' | 'sermons' | 'sons-daughters-sermons' | 'partners-sermons' | 'books' | 'blog' | 'radio' | 'donations' | 'analytics' | 'prayer' | 'moderation' | 'settings' | 'events' | 'messages' | 'subscribers' | 'sa-subscribers' | 'sd-subscribers' | 'old-subscribers' | 'midnight-prayer-subscribers' | 'testimonies' | 'redirect-links' | 'form-builder';
 
 export const getCurrencySymbol = (currency?: string) => {
   const symbols: Record<string, string> = {
@@ -95,7 +95,16 @@ interface AdminDashboardProps {
   onUpdateSermons: (sermons: Sermon[]) => void;
   mixlrUrl: string;
   isRadioActive: boolean;
-  onUpdateRadio: (url: string, active: boolean) => void;
+  onUpdateRadio: (
+    url: string,
+    active: boolean,
+    details?: {
+      title?: string;
+      description?: string;
+      banner_url?: string;
+      start_new_session?: boolean;
+    }
+  ) => void;
   users: any[];
   onUpdateUsers: (newUsers: any[]) => void;
   onLogout?: () => void;
@@ -149,6 +158,7 @@ export default function AdminDashboard({
     { id: 'subscribers', label: 'Subscribers', icon: UserPlus },
     { id: 'sa-subscribers', label: 'SA Subscribers', icon: Users },
     { id: 'sd-subscribers', label: 'Sons & Daughters', icon: Users },
+    { id: 'midnight-prayer-subscribers', label: 'Midnight Prayer List', icon: Moon },
     { id: 'old-subscribers', label: 'Old Website Mail List', icon: Archive },
     { id: 'redirect-links', label: 'Pretty Links', icon: Link2 },
     { id: 'form-builder', label: 'Form Builder', icon: FileText },
@@ -227,6 +237,7 @@ export default function AdminDashboard({
       case 'subscribers': return <SubscribersTab />;
       case 'sa-subscribers': return <SASubscribersTab />;
       case 'sd-subscribers': return <SDSubscribersTab />;
+      case 'midnight-prayer-subscribers': return <MidnightPrayerSubscribersTab />;
       case 'old-subscribers': return <OldSubscribersTab />;
       case 'redirect-links': return <RedirectLinksTab />;
       case 'form-builder': return <FormBuilderTab />;
@@ -1701,6 +1712,687 @@ function SASubscribersTab() {
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
         initialType="sa"
+        onSelectToResend={({ subject, body }) => {
+          setEmailSubject(subject);
+          setEmailBody(body);
+          setIsComposerOpen(true);
+        }}
+      />
+    </div>
+  );
+}
+
+function MidnightPrayerSubscribersTab() {
+  const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Pagination & Search State
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 15;
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Inline Edit Email / Name Modal State
+  const [editingSub, setEditingSub] = useState<Subscriber | null>(null);
+  const [editEmailInput, setEditEmailInput] = useState('');
+  const [editNameInput, setEditNameInput] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  // Bulk Email Composer State
+  const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailBody, setEmailBody] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [sendMode, setSendMode] = useState<'broadcast' | 'test'>('test');
+  const [testEmailAddress, setTestEmailAddress] = useState('');
+
+  const handleInsertPhoto = (pos: EmailPhotoPosition, htmlSnippet: string) => {
+    const textarea = document.getElementById('newsletter-body-textarea-mp') as HTMLTextAreaElement;
+    setEmailBody(prev => {
+      const trimmed = prev.trim();
+      if (pos === 'header') {
+        return trimmed ? `${htmlSnippet}\n\n${trimmed}` : htmlSnippet;
+      } else if (pos === 'foot') {
+        return trimmed ? `${trimmed}\n\n${htmlSnippet}` : htmlSnippet;
+      } else {
+        if (textarea && textarea.selectionStart !== undefined && textarea.selectionEnd !== undefined) {
+          const start = textarea.selectionStart;
+          const end = textarea.selectionEnd;
+          const before = prev.substring(0, start);
+          const after = prev.substring(end);
+          return `${before}\n\n${htmlSnippet}\n\n${after}`.trim();
+        } else {
+          const parts = prev.split('\n\n');
+          if (parts.length > 1) {
+            const mid = Math.floor(parts.length / 2);
+            parts.splice(mid, 0, htmlSnippet);
+            return parts.join('\n\n');
+          }
+          return trimmed ? `${trimmed}\n\n${htmlSnippet}` : htmlSnippet;
+        }
+      }
+    });
+  };
+
+  const insertPlaceholder = (tag: string) => {
+    const textarea = document.getElementById('newsletter-body-textarea-mp') as HTMLTextAreaElement;
+    if (!textarea) {
+      setEmailBody(prev => prev + tag);
+      return;
+    }
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const text = textarea.value;
+    const before = text.substring(0, start);
+    const after = text.substring(end, text.length);
+    setEmailBody(before + tag + after);
+    setTimeout(() => {
+      textarea.focus();
+      textarea.selectionStart = textarea.selectionEnd = start + tag.length;
+    }, 0);
+  };
+
+  useEffect(() => {
+    fetchSubscribers();
+  }, []);
+
+  const fetchSubscribers = async () => {
+    try {
+      setLoading(true);
+      const data = await api.admin.getMidnightPrayerSubscribers();
+      setSubscribers(Array.isArray(data) ? data.filter((s: any) => s.is_active !== false) : []);
+    } catch (err) {
+      console.error('Failed to fetch Midnight Prayer subscribers:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDownloadCSV = () => {
+    if (subscribers.length === 0) return;
+    const header = "Name,Email,Subscribed At,Status\n";
+    const csvContent = subscribers
+      .map(s => `"${(s.name || '').replace(/"/g, '""')}","${s.email}","${new Date(s.created_at).toISOString()}","${s.is_active ? 'Active' : 'Inactive'}"`)
+      .join('\n');
+    const blob = new Blob([header + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `midnight_prayer_subscribers_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleSendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailSubject.trim() || !emailBody.trim()) {
+      alert('Please fill in both the Subject and Email Body.');
+      return;
+    }
+
+    if (sendMode === 'test' && !testEmailAddress.trim()) {
+      alert('Please enter a test email address.');
+      return;
+    }
+
+    const activeCount = subscribers.filter(s => s.is_active).length;
+    if (sendMode === 'broadcast' && activeCount === 0) {
+      alert('There are no active Midnight Prayer participants to send this email to.');
+      return;
+    }
+
+    if (sendMode === 'broadcast') {
+      const confirmSend = window.confirm(`Are you sure you want to broadcast this email to all ${activeCount} active Global Midnight Prayer participants? This action cannot be undone.`);
+      if (!confirmSend) return;
+    }
+
+    setIsSending(true);
+    try {
+      const payloadSubject = emailSubject.trim();
+      const payloadBody = emailBody.trim();
+
+      const res = await api.admin.sendMidnightPrayerBulkEmail(
+        payloadSubject,
+        payloadBody,
+        sendMode === 'test' ? testEmailAddress.trim() : undefined
+      );
+
+      if (res.success) {
+        alert(sendMode === 'test' ? `Test email sent successfully to ${testEmailAddress.trim()}!` : `Broadcast initiated! Sending email to all ${activeCount} Global Midnight Prayer participants in the background.`);
+        if (sendMode === 'broadcast') {
+          setIsComposerOpen(false);
+          setEmailSubject('');
+          setEmailBody('');
+        }
+      } else {
+        alert(res.message || 'Failed to send email. Please try again.');
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(err.message || 'An error occurred while sending email. Please try again.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleOpenEdit = (sub: Subscriber) => {
+    setEditingSub(sub);
+    setEditEmailInput(sub.email);
+    setEditNameInput(sub.name || '');
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSub || !editEmailInput.trim()) return;
+    setIsSavingEdit(true);
+    try {
+      const res = await api.admin.updateMidnightPrayerSubscriber(editingSub.id, editEmailInput.trim(), editNameInput.trim());
+      if (res.success) {
+        setSubscribers(prev =>
+          prev.map(s => (s.id === editingSub.id ? { ...s, email: res.email, name: res.name } : s))
+        );
+        setEditingSub(null);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to update email');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleDeleteSubscriber = async (id: string, email: string) => {
+    if (!window.confirm(`Are you sure you want to delete ${email} from Global Midnight Prayer subscribers? This action will permanently remove them.`)) {
+      return;
+    }
+    try {
+      const res = await api.admin.deleteMidnightPrayerSubscriber(id);
+      if (res.success) {
+        setSubscribers(prev => prev.filter(s => s.id !== id));
+      } else {
+        alert(res.message || 'Failed to delete subscriber');
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(err.message || 'An error occurred while deleting subscriber');
+    }
+  };
+
+  const filteredSubscribers = useMemo(() => {
+    return subscribers.filter(s => {
+      const q = searchQuery.toLowerCase();
+      const nameMatch = s.name ? s.name.toLowerCase().includes(q) : false;
+      const emailMatch = s.email.toLowerCase().includes(q);
+      return nameMatch || emailMatch;
+    });
+  }, [subscribers, searchQuery]);
+
+  const totalPages = Math.ceil(filteredSubscribers.length / pageSize);
+  const paginatedSubscribers = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredSubscribers.slice(start, start + pageSize);
+  }, [filteredSubscribers, currentPage]);
+
+  const getPageNumbers = (): (number | string)[] => {
+    const maxPage = Math.max(1, Math.ceil(filteredSubscribers.length / pageSize));
+    const pages: (number | string)[] = [];
+    if (maxPage <= 7) {
+      for (let i = 1; i <= maxPage; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (currentPage > 3) pages.push('...');
+      const start = Math.max(2, currentPage - 1);
+      const end = Math.min(maxPage - 1, currentPage + 1);
+      for (let i = start; i <= end; i++) pages.push(i);
+      if (currentPage < maxPage - 2) pages.push('...');
+      pages.push(maxPage);
+    }
+    return pages;
+  };
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
+            Global Midnight Prayer Participants 🌙
+            <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-sm font-bold">
+              {subscribers.length.toLocaleString()}
+            </span>
+          </h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Cleaned & deduplicated email list from December Global Midnight Prayer 2026 form (with automatic typo correction)
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+          <button
+            onClick={() => setIsHistoryOpen(true)}
+            className="px-4 py-2 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <History className="w-4 h-4 text-indigo-600" /> Email History
+          </button>
+          <button
+            onClick={() => setIsComposerOpen(true)}
+            className="px-4 py-2 border border-gray-250 hover:bg-gray-50 text-gray-700 font-semibold rounded-xl transition-colors text-sm flex items-center gap-2 shadow-sm bg-white cursor-pointer"
+          >
+            <Mail className="w-4 h-4 text-indigo-600" /> Compose Bulk Email
+          </button>
+          <button
+            onClick={handleDownloadCSV}
+            disabled={subscribers.length === 0}
+            className="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-colors text-sm flex items-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer border-none"
+          >
+            <Download className="w-4 h-4" /> Download CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="relative">
+        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+          <Search className="h-5 w-5 text-gray-400" />
+        </span>
+        <input
+          type="text"
+          placeholder="Search Midnight Prayer participants by name or email..."
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-gray-900 shadow-sm"
+        />
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center"><RefreshCw className="w-6 h-6 text-indigo-600 animate-spin mx-auto" /></div>
+        ) : subscribers.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">No Global Midnight Prayer participants yet.</div>
+        ) : filteredSubscribers.length === 0 ? (
+          <div className="p-8 text-center text-gray-500">No matching participants found.</div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="text-xs text-gray-500 bg-gray-50/50 uppercase font-semibold border-b border-gray-100">
+                  <tr>
+                    <th className="px-6 py-4">Name</th>
+                    <th className="px-6 py-4">Email</th>
+                    <th className="px-6 py-4">Status</th>
+                    <th className="px-6 py-4 text-right">Registered At</th>
+                    <th className="px-6 py-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {paginatedSubscribers.map((sub) => (
+                    <tr key={sub.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="px-6 py-4 font-medium text-gray-900">{sub.name || '-'}</td>
+                      <td className="px-6 py-4 text-gray-600 font-mono text-xs">{sub.email}</td>
+                      <td className="px-6 py-4">
+                        {sub.is_active ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                            <CheckCircle className="w-3.5 h-3.5" /> Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gray-100 text-gray-600 text-xs font-semibold">
+                            Unsubscribed
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 text-right whitespace-nowrap text-gray-500">
+                        {new Date(sub.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </td>
+                      <td className="px-6 py-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => handleOpenEdit(sub)}
+                            className="p-1.5 text-gray-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer border-none bg-transparent"
+                            title="Edit / Correct Email or Name"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteSubscriber(sub.id, sub.email)}
+                            className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer border-none bg-transparent"
+                            title="Remove Subscriber"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Widget */}
+            {filteredSubscribers.length > pageSize && (
+              <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+                <span className="text-xs text-gray-500">
+                  Showing <span className="font-semibold text-gray-700">{(currentPage - 1) * pageSize + 1}</span> to <span className="font-semibold text-gray-700">{Math.min(currentPage * pageSize, filteredSubscribers.length)}</span> of <span className="font-semibold text-gray-700">{filteredSubscribers.length.toLocaleString()}</span> participants
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                    className="px-2.5 py-1.5 border border-gray-200 text-xs font-semibold rounded-lg bg-white hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-white text-gray-700 cursor-pointer"
+                  >
+                    Previous
+                  </button>
+                  {getPageNumbers().map((p, idx) => {
+                    if (typeof p === 'string') {
+                      return (
+                        <span key={`ellipsis-${idx}`} className="w-8 h-8 flex items-center justify-center text-xs font-semibold text-gray-400">
+                          ...
+                        </span>
+                      );
+                    }
+                    return (
+                      <button
+                        key={`page-${p}`}
+                        onClick={() => setCurrentPage(p)}
+                        className={cn(
+                          "w-8 h-8 flex items-center justify-center text-xs font-bold rounded-lg cursor-pointer transition-all border",
+                          currentPage === p
+                            ? "bg-indigo-600 border-indigo-600 text-white shadow-sm"
+                            : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                        )}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                  <button
+                    disabled={currentPage === totalPages}
+                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                    className="px-2.5 py-1.5 border border-gray-200 text-xs font-semibold rounded-lg bg-white hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-white text-gray-700 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Edit Subscriber Email / Name Modal */}
+      {editingSub && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-200 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-gray-900">Correct / Edit Participant Email</h3>
+              <button
+                onClick={() => setEditingSub(null)}
+                className="p-1 text-gray-400 hover:text-gray-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Full Name</label>
+                <input
+                  type="text"
+                  value={editNameInput}
+                  onChange={(e) => setEditNameInput(e.target.value)}
+                  className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  value={editEmailInput}
+                  onChange={(e) => setEditEmailInput(e.target.value)}
+                  className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:border-indigo-500 font-mono"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSub(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  {isSavingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Compose Newsletter Modal */}
+      {isComposerOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-4xl shadow-2xl border border-gray-150 flex flex-col max-h-[90vh] overflow-hidden animate-scale-up">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-gray-50 border-b border-gray-150 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <Mail className="w-5 h-5 text-indigo-600" /> Compose Global Midnight Prayer Email 🌙
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">Send a stylized bulk email directly to Global Midnight Prayer participants</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-gray-250 hover:bg-gray-150 text-gray-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer bg-white shadow-2xs"
+                >
+                  <History className="w-3.5 h-3.5 text-indigo-600" /> Sent History
+                </button>
+                <button
+                  onClick={() => setIsComposerOpen(false)}
+                  className="p-1.5 hover:bg-gray-150 rounded-xl transition-all cursor-pointer border-none bg-transparent text-gray-400 hover:text-gray-900"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body: Two columns layout */}
+            <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-2 gap-6 bg-gray-50/50">
+              {/* Form Section */}
+              <form onSubmit={handleSendEmail} className="space-y-4">
+                {/* Subject Line */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block">Email Subject</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Global Midnight Prayer Zoom & Live Link"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-white border border-gray-255 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-gray-900"
+                  />
+                </div>
+
+                {/* Email Body */}
+                <div className="space-y-1">
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block">Email Body Message</label>
+                    <div className="flex gap-1 items-center">
+                      <button
+                        type="button"
+                        onClick={() => setIsPhotoModalOpen(true)}
+                        className="px-2.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10px] font-bold border border-indigo-300 transition-colors cursor-pointer flex items-center gap-1 shadow-xs mr-1"
+                        title="Insert Photo in Header, Centre, or Foot"
+                      >
+                        <ImageIcon className="w-3 h-3 text-indigo-600" /> + Add Photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertPlaceholder('{{firstName}}')}
+                        className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200 transition-colors cursor-pointer"
+                      >
+                        + First Name
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertPlaceholder('{{lastName}}')}
+                        className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200 transition-colors cursor-pointer"
+                      >
+                        + Last Name
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertPlaceholder('{{name}}')}
+                        className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold border border-indigo-200 transition-colors cursor-pointer"
+                      >
+                        + Full Name
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    id="newsletter-body-textarea-mp"
+                    required
+                    rows={8}
+                    placeholder="Type your message content here... Supports standard layout spacing. Recipient details and unsubscribe links are automatically managed."
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-white border border-gray-255 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-gray-900 min-h-[160px] font-sans"
+                  />
+                  <p className="text-[10px] text-gray-400">Note: Double newlines convert into paragraphs; single newlines convert to line breaks.</p>
+                </div>
+
+                {/* Delivery Settings */}
+                <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
+                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block">Delivery Options</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSendMode('test')}
+                      className={cn(
+                        "py-2 px-3 rounded-lg text-xs font-bold transition-all border cursor-pointer",
+                        sendMode === 'test'
+                          ? "bg-indigo-50 border-indigo-200 text-indigo-700"
+                          : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                      )}
+                    >
+                      Send Test Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSendMode('broadcast')}
+                      className={cn(
+                        "py-2 px-3 rounded-lg text-xs font-bold transition-all border cursor-pointer",
+                        sendMode === 'broadcast'
+                          ? "bg-red-50 border-red-200 text-red-700"
+                          : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+                      )}
+                    >
+                      Broadcast to All
+                    </button>
+                  </div>
+
+                  {sendMode === 'test' ? (
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-gray-500 uppercase block">Test Email Address</label>
+                      <input
+                        type="email"
+                        placeholder="e.g. pastor@example.com"
+                        value={testEmailAddress}
+                        onChange={(e) => setTestEmailAddress(e.target.value)}
+                        className="w-full px-3 py-2 bg-gray-50 border border-gray-255 rounded-lg text-xs placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                      />
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-red-500 font-medium">
+                      ⚠️ Warning: Email will be sent to all {subscribers.filter(s => s.is_active).length.toLocaleString()} active Global Midnight Prayer participants.
+                    </div>
+                  )}
+                </div>
+
+                {/* Submit Controls */}
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsComposerOpen(false)}
+                    className="px-4 py-2 border border-gray-255 hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-xl cursor-pointer bg-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSending}
+                    className={cn(
+                      "px-4 py-2 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50 border-none",
+                      sendMode === 'broadcast' ? "bg-red-600 hover:bg-red-700" : "bg-indigo-600 hover:bg-indigo-700"
+                    )}
+                  >
+                    {isSending ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Sending...
+                      </>
+                    ) : sendMode === 'broadcast' ? (
+                      <>Broadcast Now</>
+                    ) : (
+                      <>Send Test Copy</>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {/* Template Preview Section */}
+              <div className="flex flex-col h-full space-y-1.5 min-h-[300px]">
+                <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block">Live Template Preview</label>
+                <div className="flex-1 bg-white border border-gray-200 rounded-2xl overflow-y-auto p-4 flex flex-col font-sans select-none pointer-events-none scale-[0.9] origin-top shadow-sm max-h-[460px]">
+                  <div className="bg-slate-900 p-4 text-center rounded-t-xl">
+                    <img src="https://joshuasgeneration.com/favicon.png" alt="Logo" className="w-6 h-6 mx-auto mb-1 opacity-90 inline-block rounded-full" />
+                    <div className="text-white text-sm font-extrabold tracking-wider leading-none">
+                      Joshuas<span className="text-amber-500">Generation</span>
+                    </div>
+                  </div>
+                  <div className="p-5 border-x border-gray-100 flex-1">
+                    <h2 className="text-md font-bold text-gray-900 mt-0 mb-3 border-b border-gray-50 pb-2">
+                      {emailSubject.trim() || 'Email Subject Header'}
+                    </h2>
+                    <div
+                      className="text-xs text-gray-600 leading-relaxed font-sans break-words"
+                      dangerouslySetInnerHTML={{
+                        __html: renderEmailPreviewHtml(emailBody)
+                      }}
+                    />
+                  </div>
+                  <div className="bg-gray-50 p-4 border border-t-0 border-gray-100 rounded-b-xl text-center">
+                    <p className="text-[9px] text-gray-400 margin-0">
+                      You are receiving this email because you registered for Global Midnight Prayer on joshuasgeneration.com.
+                    </p>
+                    <p className="text-[9px] text-gray-400 mt-1">
+                      <span className="text-royal-blue-600 underline">Unsubscribe from this list</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <EmailPhotoModal
+            isOpen={isPhotoModalOpen}
+            onClose={() => setIsPhotoModalOpen(false)}
+            onInsertPhoto={handleInsertPhoto}
+            themeColor="royal-blue"
+          />
+        </div>
+      )}
+
+      {/* Email History Modal */}
+      <SubscriberEmailHistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        initialType="midnight-prayer"
         onSelectToResend={({ subject, body }) => {
           setEmailSubject(subject);
           setEmailBody(body);
@@ -6471,44 +7163,279 @@ function RadioTab({
 }: {
   mixlrUrl: string;
   isRadioActive: boolean;
-  onUpdateRadio: (url: string, active: boolean) => void;
+  onUpdateRadio: (
+    url: string,
+    active: boolean,
+    details?: {
+      title?: string;
+      description?: string;
+      banner_url?: string;
+      start_new_session?: boolean;
+    }
+  ) => void;
 }) {
   const [urlInput, setUrlInput] = useState(mixlrUrl);
   const [activeInput, setActiveInput] = useState(isRadioActive);
-  const [isSaved, setIsSaved] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
+  const [descInput, setDescInput] = useState('');
+  const [bannerInput, setBannerInput] = useState('');
+  const [startNewSession, setStartNewSession] = useState(false);
 
-  const handleSave = () => {
-    onUpdateRadio(urlInput, activeInput);
+  const [isSaved, setIsSaved] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+
+  // Archive & Comments state
+  const [sessions, setSessions] = useState<RadioSession[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('all');
+  const [comments, setComments] = useState<RadioComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [adminCommentName, setAdminCommentName] = useState("Joshua's Generation");
+  const [adminCommentText, setAdminCommentText] = useState('');
+  const [isPostingAdminComment, setIsPostingAdminComment] = useState(false);
+
+  useEffect(() => {
+    api.getRadio()
+      .then(r => {
+        if (r.url) setUrlInput(r.url);
+        setActiveInput(Boolean(r.active));
+        if (r.title) setTitleInput(r.title);
+        if (r.description) setDescInput(r.description);
+        if (r.banner_url) setBannerInput(r.banner_url);
+      })
+      .catch(() => {});
+
+    loadSessions();
+    loadComments('all');
+  }, []);
+
+  const loadSessions = async () => {
+    try {
+      const list = await api.getRadioSessions();
+      setSessions(list);
+    } catch (e) {
+      console.error('Failed to load radio sessions:', e);
+    }
+  };
+
+  const loadComments = async (sessionIdToLoad: string) => {
+    setLoadingComments(true);
+    try {
+      const res = await api.getRadioComments(sessionIdToLoad || 'all');
+      setComments(res.comments || []);
+    } catch {
+      setComments([]);
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
+  useEffect(() => {
+    loadComments(selectedSessionId || 'all');
+  }, [selectedSessionId]);
+
+  // Real-time SSE updates in Admin Radio Tab so comments appear immediately
+  useEffect(() => {
+    const streamUrl = api.getRadioStreamUrl();
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(streamUrl);
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          if (data.type === 'comment' && data.comment) {
+            const incoming: RadioComment = data.comment;
+            setComments(prev => {
+              if (prev.some(c => c.id === incoming.id)) return prev;
+              if (selectedSessionId === 'all' || incoming.session_id === selectedSessionId) {
+                return selectedSessionId === 'all' ? [incoming, ...prev] : [...prev, incoming];
+              }
+              return prev;
+            });
+            loadSessions();
+          } else if (data.type === 'comment_deleted' && data.id) {
+            setComments(prev => prev.filter(c => c.id !== data.id));
+            loadSessions();
+          } else if (data.type === 'comment_pinned' && data.id) {
+            setComments(prev =>
+              prev.map(c => {
+                if (c.id === data.id) return { ...c, is_pinned: Boolean(data.is_pinned) };
+                if (data.is_pinned && (!data.session_id || c.session_id === data.session_id)) {
+                  return { ...c, is_pinned: false };
+                }
+                return c;
+              })
+            );
+          }
+        } catch {}
+      };
+    } catch {}
+    return () => {
+      if (es) es.close();
+    };
+  }, [selectedSessionId]);
+
+  const handleAdminPostComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminCommentName.trim() || !adminCommentText.trim() || isPostingAdminComment) return;
+    setIsPostingAdminComment(true);
+    try {
+      const targetSession = selectedSessionId === 'all' ? undefined : selectedSessionId;
+      const saved = await api.postRadioComment(adminCommentName.trim(), adminCommentText.trim(), targetSession);
+      setAdminCommentText('');
+      setComments(prev => {
+        if (prev.some(c => c.id === saved.id)) return prev;
+        return selectedSessionId === 'all' ? [saved, ...prev] : [...prev, saved];
+      });
+      loadSessions();
+    } catch (err: any) {
+      alert(err.message || 'Failed to post comment.');
+    } finally {
+      setIsPostingAdminComment(false);
+    }
+  };
+
+  const handleSyncFromMixlr = async () => {
+    if (!urlInput) return;
+    setIsSyncing(true);
+    try {
+      const meta = await api.syncMixlrMetadata(urlInput);
+      if (meta.title) setTitleInput(meta.title);
+      if (meta.description) setDescInput(meta.description);
+      if (meta.banner_url) setBannerInput(meta.banner_url);
+    } catch (e) {
+      alert('Could not fetch Mixlr metadata automatically. You can enter the title and banner manually.');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingBanner(true);
+    try {
+      const uploadedUrl = await api.uploadFile(file);
+      setBannerInput(uploadedUrl);
+    } catch (err) {
+      alert('Failed to upload banner image.');
+    } finally {
+      setIsUploadingBanner(false);
+    }
+  };
+
+  const handleSave = async () => {
+    await onUpdateRadio(urlInput, activeInput, {
+      title: titleInput,
+      description: descInput,
+      banner_url: bannerInput,
+      start_new_session: startNewSession,
+    });
+    setStartNewSession(false);
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 3000);
+    setTimeout(loadSessions, 500);
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    if (!window.confirm('Delete this broadcast session and all its comments?')) return;
+    try {
+      await api.deleteRadioSession(sessionId);
+      const updated = sessions.filter(s => s.id !== sessionId);
+      setSessions(updated);
+      if (selectedSessionId === sessionId) {
+        setSelectedSessionId(updated[0]?.id || '');
+      }
+    } catch (e) {
+      alert('Failed to delete broadcast session.');
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    try {
+      await api.deleteRadioComment(commentId);
+      setComments(prev => prev.filter(c => c.id !== commentId));
+      setSessions(prev =>
+        prev.map(s =>
+          s.id === selectedSessionId
+            ? { ...s, comment_count: Math.max(0, (s.comment_count || 1) - 1) }
+            : s
+        )
+      );
+    } catch (e) {
+      alert('Failed to delete comment.');
+    }
+  };
+
+  const handlePinComment = async (comment: RadioComment) => {
+    const nextPinned = !comment.is_pinned;
+    try {
+      await api.pinRadioComment(comment.id, comment.session_id, nextPinned);
+      setComments(prev =>
+        prev.map(c => {
+          if (c.id === comment.id) return { ...c, is_pinned: nextPinned };
+          if (nextPinned && c.session_id === comment.session_id) return { ...c, is_pinned: false };
+          return c;
+        })
+      );
+    } catch (e) {
+      alert('Failed to pin comment.');
+    }
   };
 
   // Convert url input to embedUrl for preview
   let embedUrl = urlInput;
   if (urlInput.includes('mixlr.com') && !urlInput.includes('/embed')) {
-    const parts = urlInput.split('/');
-    const username = parts[parts.length - 1] || parts[parts.length - 2];
-    if (username && username !== 'users') {
-      embedUrl = `https://mixlr.com/users/${username}/embed?autoplay=false`;
+    const subMatch = urlInput.match(/^https?:\/\/([^.]+)\.mixlr\.com/i);
+    if (subMatch && subMatch[1] && subMatch[1] !== 'www' && subMatch[1] !== 'api') {
+      embedUrl = `${urlInput.replace(/\/+$/, '')}/embed`;
+    } else {
+      const parts = urlInput.split('/');
+      const username = parts[parts.length - 1] || parts[parts.length - 2];
+      if (username && username !== 'users') {
+        embedUrl = `https://mixlr.com/users/${username}/embed?autoplay=false`;
+      }
     }
   }
 
+  const activeSessionObj = sessions.find(s => s.id === selectedSessionId);
+
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-8 max-w-6xl">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Mixlr Live Radio</h2>
-          <p className="text-gray-500 text-sm">Manage radio stream links and broadcast status</p>
+          <h2 className="text-xl font-bold text-gray-900">Mixlr Live Radio & Broadcast Comments</h2>
+          <p className="text-gray-500 text-sm">Manage radio stream links, Mixlr details/banner, and read live or past broadcast comments</p>
         </div>
+        <a
+          href="/live-radio"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="px-4 py-2.5 rounded-xl bg-royal-blue-50 hover:bg-royal-blue-100 text-royal-blue-700 text-xs font-bold flex items-center gap-2 border border-royal-blue-200 transition-colors"
+        >
+          <ExternalLink className="w-4 h-4" />
+          Open Dedicated Live Radio Page (/live-radio)
+        </a>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Settings Column */}
-        <div className="md:col-span-2 space-y-6">
-          <div className="p-6 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-4">
-            <h3 className="font-semibold text-gray-900 text-base flex items-center gap-2">
-              <Radio className="w-5 h-5 text-royal-blue-600" /> Radio Stream Settings
-            </h3>
+        <div className="lg:col-span-2 space-y-6">
+          <div className="p-6 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-gray-900 text-base flex items-center gap-2">
+                <Radio className="w-5 h-5 text-royal-blue-600" /> Radio Stream & Mixlr Details
+              </h3>
+              <button
+                type="button"
+                onClick={handleSyncFromMixlr}
+                disabled={isSyncing}
+                className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", isSyncing && "animate-spin")} />
+                {isSyncing ? 'Syncing from Mixlr...' : 'Sync Details & Banner from Mixlr'}
+              </button>
+            </div>
             
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -6522,8 +7449,56 @@ function RadioTab({
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-royal-blue-500/20 focus:border-royal-blue-500 transition-all placeholder:text-gray-400"
               />
               <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                Provide either your Mixlr embed URL or your Mixlr profile link (e.g. <span className="font-mono text-[10px]">https://mixlr.com/joshua-generation</span>). We will automatically configure the audio player.
+                Provide either your Mixlr embed URL or your Mixlr profile link (e.g. <span className="font-mono text-[10px]">https://mixlr.com/joshua-generation</span>).
               </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Live Broadcast Title
+                </label>
+                <input
+                  type="text"
+                  value={titleInput}
+                  onChange={(e) => setTitleInput(e.target.value)}
+                  placeholder="Auto-synced from Mixlr or enter custom title"
+                  className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-royal-blue-500/20 focus:border-royal-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Broadcast Banner URL or Upload
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={bannerInput}
+                    onChange={(e) => setBannerInput(e.target.value)}
+                    placeholder="https://... (or click upload)"
+                    className="flex-1 px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-royal-blue-500/20 focus:border-royal-blue-500"
+                  />
+                  <label className="px-3 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold cursor-pointer flex items-center gap-1 flex-shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    {isUploadingBanner ? '...' : 'Upload'}
+                    <input type="file" accept="image/*" onChange={handleBannerUpload} className="hidden" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                Broadcast Description / Details
+              </label>
+              <textarea
+                rows={2}
+                value={descInput}
+                onChange={(e) => setDescInput(e.target.value)}
+                placeholder="Details about the ongoing Mixlr broadcast..."
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:ring-2 focus:ring-royal-blue-500/20 focus:border-royal-blue-500"
+              />
             </div>
 
             <div className="space-y-3 pt-2">
@@ -6558,6 +7533,17 @@ function RadioTab({
                   Offline (Hidden)
                 </button>
               </div>
+              {activeInput && (
+                <label className="flex items-center gap-2 text-xs text-gray-600 pt-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={startNewSession}
+                    onChange={(e) => setStartNewSession(e.target.checked)}
+                    className="rounded border-gray-300 text-royal-blue-600 focus:ring-royal-blue-500"
+                  />
+                  Start a fresh comment session for this live broadcast (archives previous comments separately)
+                </label>
+              )}
             </div>
 
             <div className="pt-4 flex justify-end items-center gap-3">
@@ -6579,8 +7565,17 @@ function RadioTab({
 
         {/* Preview Column */}
         <div className="space-y-6">
-          <div className="p-6 rounded-2xl bg-white border border-gray-200 shadow-sm">
-            <h3 className="font-semibold text-gray-900 text-sm mb-4">Live Player Preview</h3>
+          <div className="p-6 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-4">
+            <h3 className="font-semibold text-gray-900 text-sm">Banner & Player Preview</h3>
+
+            {bannerInput && (
+              <div className="rounded-xl overflow-hidden border border-gray-200 aspect-video bg-gray-100 relative">
+                <img src={bannerInput} alt="Broadcast Banner" className="w-full h-full object-cover" />
+                <div className="absolute bottom-2 left-2 right-2 bg-black/65 backdrop-blur-sm px-2.5 py-1.5 rounded-lg">
+                  <p className="text-xs font-bold text-white truncate">{titleInput || 'Mixlr Live Broadcast'}</p>
+                </div>
+              </div>
+            )}
             
             <div className="border border-gray-200 rounded-xl overflow-hidden bg-gray-50 aspect-video h-[120px] w-full flex items-center justify-center relative shadow-inner">
               {urlInput ? (
@@ -6603,14 +7598,246 @@ function RadioTab({
               )}
             </div>
 
-            <div className="mt-4 p-3.5 bg-gray-50/50 rounded-xl border border-gray-105 space-y-2">
+            <div className="p-3.5 bg-gray-50/50 rounded-xl border border-gray-100 space-y-2">
               <h4 className="text-xs font-semibold text-gray-700">Integration Guidelines</h4>
               <ul className="text-[11px] text-gray-400 space-y-1 list-disc pl-3 leading-relaxed">
-                <li>When set to <strong>Live</strong>, a premium floating audio player widget appears at the bottom corner of the website.</li>
-                <li>Users can listen directly while browsing other pages of the app.</li>
-                <li>Make sure to use a valid Mixlr URL so the audio plays correctly.</li>
+                <li>When set to <strong>Live</strong>, a new broadcast session is created and the floating player appears on the website.</li>
+                <li>Visitors on <strong>/live-radio</strong> see the banner, title, live Mixlr audio, and can post real-time comments.</li>
+                <li>After the broadcast ends, you can read all comments from any session below like YouTube comments.</li>
               </ul>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Past & Current Broadcast Comments Reader (YouTube-style Comment Archive) */}
+      <div className="p-6 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-100 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+              <History className="w-5 h-5 text-royal-blue-600" />
+              Live Radio Comments & Moderation
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              View, post, pin, and delete comments across all radio broadcasts in real time
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              loadSessions();
+              loadComments(selectedSessionId || 'all');
+            }}
+            className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh Comments
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Sessions Filter List (Left 4 cols) */}
+          <div className="lg:col-span-4 space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+            <div
+              onClick={() => setSelectedSessionId('all')}
+              className={cn(
+                "p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3",
+                selectedSessionId === 'all'
+                  ? "bg-royal-blue-50/70 border-royal-blue-300 shadow-sm"
+                  : "bg-white hover:bg-gray-50 border-gray-200"
+              )}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-royal-blue-600 text-white flex items-center justify-center flex-shrink-0">
+                  <Radio className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-gray-900">All Radio Comments</p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">View every comment across all sessions</p>
+                </div>
+              </div>
+            </div>
+
+            {sessions.map((s) => {
+              const isSelected = s.id === selectedSessionId;
+              return (
+                <div
+                  key={s.id}
+                  onClick={() => setSelectedSessionId(s.id)}
+                  className={cn(
+                    "p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3",
+                    isSelected
+                      ? "bg-royal-blue-50/70 border-royal-blue-300 shadow-sm"
+                      : "bg-white hover:bg-gray-50 border-gray-200"
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {s.banner_url ? (
+                      <img src={s.banner_url} alt="" className="w-10 h-10 rounded-lg object-cover flex-shrink-0 border border-gray-200" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-royal-blue-100 text-royal-blue-700 flex items-center justify-center flex-shrink-0">
+                        <Radio className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {s.is_live && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[9px] font-bold uppercase">
+                            Live
+                          </span>
+                        )}
+                        <p className="text-xs font-bold text-gray-900 truncate">{s.title}</p>
+                      </div>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {new Date(s.started_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                      </p>
+                      <p className="text-[11px] font-semibold text-royal-blue-600 mt-0.5">
+                        {s.comment_count || 0} comments
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteSession(s.id);
+                    }}
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                    title="Delete session"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Comments Reader & Moderator Box (Right 8 cols) */}
+          <div className="lg:col-span-8 rounded-xl border border-gray-200 bg-gray-50/50 flex flex-col h-[560px] overflow-hidden">
+            <div className="px-4 py-3 bg-white border-b border-gray-200 flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-bold text-gray-900">
+                  {selectedSessionId === 'all'
+                    ? 'All Radio Comments'
+                    : activeSessionObj
+                    ? activeSessionObj.title
+                    : 'Session Comments'}
+                </h4>
+                <p className="text-[11px] text-gray-400">
+                  {comments.length} {comments.length === 1 ? 'comment' : 'comments'} — Click Pin or Delete on any comment below
+                </p>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {loadingComments ? (
+                <div className="h-full flex items-center justify-center text-xs text-gray-400">
+                  Loading comments...
+                </div>
+              ) : comments.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center text-gray-400 p-6">
+                  <p className="text-xs font-medium">No comments found.</p>
+                </div>
+              ) : (
+                comments.map((c) => (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      "p-3.5 rounded-xl border shadow-xs flex items-start justify-between gap-3",
+                      c.is_pinned ? "bg-amber-50/80 border-amber-300" : "bg-white border-gray-200/80"
+                    )}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-royal-blue-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
+                        {c.user_name.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-gray-900">{c.user_name}</span>
+                          {c.is_pinned && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">
+                              Pinned
+                            </span>
+                          )}
+                          <span className="text-[10px] text-gray-400">
+                            {new Date(c.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-700 mt-1 break-words whitespace-pre-line leading-relaxed">
+                          {c.message}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePinComment(c)}
+                        className={cn(
+                          "px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer",
+                          c.is_pinned
+                            ? "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                            : "bg-gray-100 text-gray-700 hover:bg-amber-50 hover:text-amber-700"
+                        )}
+                        title={c.is_pinned ? "Unpin comment" : "Pin comment"}
+                      >
+                        {c.is_pinned ? 'Unpin' : 'Pin'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteComment(c.id)}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors cursor-pointer flex items-center gap-1 flex-shrink-0"
+                        title="Delete comment"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Admin Direct Comment / Announcement Box inside Radio Tab */}
+            <form onSubmit={handleAdminPostComment} className="p-3.5 bg-white border-t border-gray-200 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={adminCommentName}
+                  onChange={(e) => setAdminCommentName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                  placeholder="Admin Display Name (e.g. Joshua's Generation)"
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-900 focus:outline-none focus:border-royal-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAdminCommentName("Joshua's Generation")}
+                  className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[10px] font-semibold text-gray-700 cursor-pointer"
+                >
+                  Joshua's Generation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminCommentName("Admin")}
+                  className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[10px] font-semibold text-gray-700 cursor-pointer"
+                >
+                  Admin
+                </button>
+              </div>
+              <div className="flex items-end gap-2">
+                <textarea
+                  rows={2}
+                  value={adminCommentText}
+                  onChange={(e) => setAdminCommentText(e.target.value)}
+                  placeholder="Post a comment or giving link directly from Admin Panel..."
+                  className="flex-1 px-3 py-2 rounded-lg border border-gray-200 text-xs text-gray-900 focus:outline-none focus:border-royal-blue-500 resize-y"
+                />
+                <button
+                  type="submit"
+                  disabled={isPostingAdminComment || !adminCommentName.trim() || !adminCommentText.trim()}
+                  className="px-4 py-2 rounded-lg bg-royal-blue-600 hover:bg-royal-blue-700 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {isPostingAdminComment ? 'Posting...' : 'Post Comment'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       </div>

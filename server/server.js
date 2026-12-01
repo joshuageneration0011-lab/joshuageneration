@@ -72,13 +72,210 @@ const SUBSCRIBERS_FILE = path.join(DATA_DIR, 'subscribers.json');
 const SA_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'sa_subscribers.json');
 const SD_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'sd_subscribers.json');
 const OLD_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'old_subscribers.json');
+const MIDNIGHT_PRAYER_SUBSCRIBERS_FILE = path.join(DATA_DIR, 'midnight_prayer_subscribers.json');
 const EMAIL_HISTORY_FILE = path.join(DATA_DIR, 'email_history.json');
 const TESTIMONIES_FILE = path.join(DATA_DIR, 'testimonies.json');
 const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
+const RADIO_SESSIONS_FILE = path.join(DATA_DIR, 'radio_sessions.json');
+const RADIO_COMMENTS_FILE = path.join(DATA_DIR, 'radio_comments.json');
 const DEFAULTS_FILE = path.resolve(__dirname, 'default_data.json');
 
 // In-memory sessions store
 const sessions = new Map(); // token -> { username, expiresAt }
+
+// --- Live Radio SSE Clients & Broadcaster ---
+const radioStreamClients = new Set();
+function broadcastRadioEvent(eventType, payload) {
+  const data = `data: ${JSON.stringify({ type: eventType, ...payload })}\n\n`;
+  for (const client of radioStreamClients) {
+    try {
+      client.write(data);
+    } catch (err) {
+      radioStreamClients.delete(client);
+    }
+  }
+}
+
+// --- Email Sanitizer & Typo Auto-Corrector ---
+function cleanAndFixEmail(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  let e = raw.trim().toLowerCase();
+  e = e.replace(/[\s"'<>]+/g, '');
+  e = e.replace(/^[.,;:/\\|]+|[.,;:/\\|]+$/g, '');
+  if (e.startsWith('www.') && e.includes('@')) {
+    e = e.slice(4);
+  }
+  if (!e.includes('@')) return null;
+  const parts = e.split('@');
+  if (parts.length !== 2) return null;
+  let local = parts[0].replace(/^\.+|\.+$/g, '').replace(/\.+/g, '.');
+  let dom = parts[1].replace(/^\.+|\.+$/g, '');
+  if (!local || !dom) return null;
+
+  const numGmailMatch = dom.match(/^(\d+)\.?(gmail\.com|gmail|gmilecom|email\.com)(.*)$/);
+  if (numGmailMatch) {
+    local += numGmailMatch[1];
+    dom = 'gmail.com';
+  }
+  const numYahooMatch = dom.match(/^(\d+)\.?(yahoo\.com|yahoo-com)$/);
+  if (numYahooMatch) {
+    local += numYahooMatch[1];
+    dom = 'yahoo.com';
+  }
+  if (dom === 'mumba.gmail.com' && local === 'martha') {
+    local = 'marthamumba';
+    dom = 'gmail.com';
+  }
+
+  const gmailTypos = new Set([
+    'gmail', 'gamil.com', 'gmails.com', 'g.mail.com', 'g.com', 'gma.com',
+    'gmai.com', 'gmaill.com', 'gnail.com', 'gmil.com', 'giml.com', 'gemail',
+    'gmailcom', 'gmail.con', 'gmail.co', 'gmail.c', 'gmail.cm', 'gmail.comm',
+    'gmial.com', 'egmail.com', 'gmail.vom', 'gmg5ail.com', 'gimail.cm',
+    'g-male', 'gimel.com', 'ggmaail.com', 'gmile.com', 'gmail.cpm',
+    'gmail.com.ng', 'gemail.cm', 'gmail.com.com', 'gimial.com', 'g.mail',
+    'gmail.comil.com', 'googleemail.com', 'gail.com', 'gimal.come',
+    'gmsil.com', 'glim.com', 'gmill.com', 'gmali.com', 'gmail.zm',
+    'gmail.xn--com-d2a', 'gmail2926', 'google.com',
+    'email.com', 'www.email.com', 'email.come', 'email', 'email.cm', 'emaill.com'
+  ]);
+  const yahooTypos = new Set([
+    'myyahoo.com', 'yahoo.va', 'yahoo.comcom', 'yahoo.commarital',
+    'yahoo.c', 'yahop.com', 'yahoo.con', 'yahoomail.com', 'yaoo.com',
+    'yahoow.com', 'yopemail.com'
+  ]);
+  const yahooUkTypos = new Set(['yahoo.co.ukdeliv', 'yahoo.co.u']);
+  const icloudTypos = new Set(['iclould.com', 'icloud.co', 'iclaud.com']);
+  const hotmailTypos = new Set(['hotmail.comdivinewisdom', 'hotmail.co', 'hmail.com']);
+
+  if (gmailTypos.has(dom) || (dom.startsWith('gmail.com') && dom !== 'gmail.com') || dom.startsWith('gmail.co')) {
+    dom = 'gmail.com';
+  } else if (yahooTypos.has(dom)) {
+    dom = 'yahoo.com';
+  } else if (yahooUkTypos.has(dom)) {
+    dom = 'yahoo.co.uk';
+  } else if (icloudTypos.has(dom)) {
+    dom = 'icloud.com';
+  } else if (hotmailTypos.has(dom)) {
+    dom = 'hotmail.com';
+  } else if (dom === 'ail.com') {
+    dom = 'aol.com';
+  }
+
+  const badDomains = new Set([
+    '2', '19.com', 'hhh', 'example.com', 'com', 'dhdh', '74', '123', '2002',
+    'fdd', '979', 'mitiwisamson', '123.com', '1980', '882', '6.com', '40',
+    '4real', 'global.com'
+  ]);
+  if (badDomains.has(dom) || !dom.includes('.')) return null;
+
+  const finalEmail = `${local}@${dom}`;
+  if (!/^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$/.test(finalEmail)) {
+    return null;
+  }
+  return finalEmail;
+}
+
+async function fetchMixlrMetadata(mixlrUrl) {
+  try {
+    if (!mixlrUrl) return {};
+    let userIdOrSlug = '';
+    const usersMatch = mixlrUrl.match(/mixlr\.com\/users\/([^\/?#]+)/i);
+    if (usersMatch && usersMatch[1]) {
+      userIdOrSlug = usersMatch[1];
+    } else {
+      const subMatch = mixlrUrl.match(/https?:\/\/([^.]+)\.mixlr\.com/i);
+      if (subMatch && subMatch[1] && subMatch[1] !== 'www' && subMatch[1] !== 'api') {
+        userIdOrSlug = subMatch[1];
+      } else {
+        const pathMatch = mixlrUrl.match(/mixlr\.com\/([^\/?#]+)/i);
+        if (pathMatch && pathMatch[1] && pathMatch[1] !== 'users') {
+          userIdOrSlug = pathMatch[1];
+        }
+      }
+    }
+
+    let title = '';
+    let description = '';
+    let bannerUrl = '';
+    let isMixlrLive = false;
+    let username = '';
+
+    if (userIdOrSlug) {
+      try {
+        const apiRes = await fetch(`https://api.mixlr.com/users/${encodeURIComponent(userIdOrSlug)}`, {
+          headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' }
+        });
+        if (apiRes.ok) {
+          const data = await apiRes.json();
+          username = data.username || '';
+          isMixlrLive = Boolean(data.is_live);
+          if (data.channel && data.channel.name) {
+            title = data.channel.name;
+          }
+          if (data.channel && data.channel.logo_url) {
+            bannerUrl = data.channel.logo_url;
+          } else if (data.profile_image_url && !data.profile_image_url.includes('fallback-user.png')) {
+            bannerUrl = data.profile_image_url.replace('width=200', 'width=800');
+          }
+          if (Array.isArray(data.broadcast_ids) && data.broadcast_ids.length > 0) {
+            try {
+              const bRes = await fetch(`https://api.mixlr.com/broadcasts/${data.broadcast_ids[0]}`, {
+                headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' }
+              });
+              if (bRes.ok) {
+                const bData = await bRes.json();
+                if (bData.title) title = bData.title;
+                if (bData.image_url) bannerUrl = bData.image_url;
+              }
+            } catch (e) {}
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Also try fetching OpenGraph tags from the public Mixlr page if title or banner is still missing
+    if (!title || !bannerUrl) {
+      try {
+        const pageUrl = username ? `https://mixlr.com/${username}` : mixlrUrl;
+        const pageRes = await fetch(pageUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        if (pageRes.ok) {
+          const html = await pageRes.text();
+          const ogTitle = html.match(/<meta\s+property=["']og:title["']\s+content=["']([^"']+)["']/i);
+          const ogDesc = html.match(/<meta\s+property=["']og:description["']\s+content=["']([^"']+)["']/i);
+          const ogImg = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i);
+          if (!title && ogTitle && ogTitle[1]) {
+            const rawTitle = ogTitle[1].replace(/\s+on\s+Mixlr$/i, '').trim();
+            if (rawTitle && rawTitle !== 'mxslowxbtr') title = rawTitle;
+          }
+          if (!description && ogDesc && ogDesc[1]) {
+            description = ogDesc[1];
+          }
+          if (!bannerUrl && ogImg && ogImg[1] && !ogImg[1].includes('Mixlr-logo')) {
+            bannerUrl = ogImg[1];
+          }
+        }
+      } catch (e) {}
+    }
+
+    return {
+      title: title || (username ? `${username} Live Broadcast` : 'Joshua Generation Live Radio'),
+      description: description || 'Broadcasting Sermons, Prophetic Word & Worship Live',
+      banner_url: bannerUrl || '',
+      is_mixlr_live: isMixlrLive,
+      username
+    };
+  } catch (err) {
+    return {
+      title: 'Joshua Generation Live Radio',
+      description: 'Broadcasting Sermons, Prophetic Word & Worship Live',
+      banner_url: '',
+      is_mixlr_live: false
+    };
+  }
+}
 
 // --- 24/7 Prayer Room In-Memory State & Event Broadcaster ---
 const prayerRoomClients = new Set();
@@ -555,9 +752,21 @@ function initLocalData() {
     fs.writeFileSync(OLD_SUBSCRIBERS_FILE, JSON.stringify([], null, 2), 'utf-8');
     console.log('Initialized local Old Website subscribers database.');
   }
+  if (!fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+    fs.writeFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, JSON.stringify([], null, 2), 'utf-8');
+    console.log('Initialized local Midnight Prayer subscribers database.');
+  }
   if (!fs.existsSync(EMAIL_HISTORY_FILE)) {
     fs.writeFileSync(EMAIL_HISTORY_FILE, JSON.stringify([], null, 2), 'utf-8');
     console.log('Initialized local email history database.');
+  }
+  if (!fs.existsSync(RADIO_SESSIONS_FILE)) {
+    fs.writeFileSync(RADIO_SESSIONS_FILE, JSON.stringify([], null, 2), 'utf-8');
+    console.log('Initialized local radio sessions database.');
+  }
+  if (!fs.existsSync(RADIO_COMMENTS_FILE)) {
+    fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify([], null, 2), 'utf-8');
+    console.log('Initialized local radio comments database.');
   }
 }
 
@@ -674,6 +883,15 @@ async function initDb() {
         );
       `);
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS midnight_prayer_subscribers (
+          id VARCHAR PRIMARY KEY,
+          email VARCHAR UNIQUE NOT NULL,
+          name VARCHAR,
+          is_active BOOLEAN DEFAULT TRUE,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      await pool.query(`
         CREATE TABLE IF NOT EXISTS subscriber_email_history (
           id VARCHAR PRIMARY KEY,
           subject TEXT NOT NULL,
@@ -702,6 +920,7 @@ async function initDb() {
         await pool.query("DELETE FROM subscribers WHERE is_active = false");
         await pool.query("DELETE FROM sa_subscribers WHERE is_active = false");
         await pool.query("DELETE FROM sd_subscribers WHERE is_active = false");
+        await pool.query("DELETE FROM midnight_prayer_subscribers WHERE is_active = false");
       } catch (err) {
         console.warn("Failed to clean up unsubscribed contacts on startup:", err.message);
       }
@@ -777,6 +996,45 @@ async function initDb() {
           active BOOLEAN DEFAULT false
         );
       `);
+      try {
+        await pool.query("ALTER TABLE radio ADD COLUMN IF NOT EXISTS title TEXT DEFAULT ''");
+        await pool.query("ALTER TABLE radio ADD COLUMN IF NOT EXISTS description TEXT DEFAULT ''");
+        await pool.query("ALTER TABLE radio ADD COLUMN IF NOT EXISTS banner_url TEXT DEFAULT ''");
+        await pool.query("ALTER TABLE radio ADD COLUMN IF NOT EXISTS current_session_id VARCHAR DEFAULT ''");
+      } catch (err) {
+        console.warn("Failed to migrate radio table columns:", err.message);
+      }
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS radio_sessions (
+          id VARCHAR PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT DEFAULT '',
+          banner_url TEXT DEFAULT '',
+          mixlr_url TEXT DEFAULT '',
+          started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          ended_at TIMESTAMP,
+          is_live BOOLEAN DEFAULT true
+        );
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS radio_comments (
+          id VARCHAR PRIMARY KEY,
+          session_id VARCHAR NOT NULL,
+          user_name VARCHAR NOT NULL,
+          message TEXT NOT NULL,
+          is_pinned BOOLEAN DEFAULT false,
+          is_admin BOOLEAN DEFAULT false,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      try {
+        await pool.query("ALTER TABLE radio_comments ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT false");
+        await pool.query("ALTER TABLE radio_comments ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT false");
+      } catch (err) {
+        console.warn("Failed to migrate radio_comments table columns:", err.message);
+      }
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS credentials (
@@ -1345,10 +1603,11 @@ const server = http.createServer(async (req, res) => {
   if ((method === 'GET' || method === 'HEAD') && pathname !== '/' && !pathname.startsWith('/api/') && !pathname.startsWith('/assets/') && !pathname.startsWith('/static/')) {
     const rawSlug = pathname.replace(/^\/+|\/+$/g, '').trim();
     const reservedSlugs = [
-      'admin', 'sermons', 'books', 'blog', 'events', 'radio', 'donate',
+      'admin', 'sermons', 'books', 'blog', 'events', 'radio', 'live-radio', 'live', 'donate',
       'contact', 'privacy-policy', 'terms', 'cookie-policy', 'createimage',
       'getupdates', 'southafricaupdates', 'sondaughter', 'thank-you', 'podcast', 'counter',
-      '247prayers', 'prayer', 'prayer-room', '247prayer'
+      '247prayers', 'prayer', 'prayer-room', '247prayer',
+      'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'
     ];
 
     if (rawSlug && !reservedSlugs.includes(rawSlug.toLowerCase()) && !rawSlug.includes('.')) {
@@ -1387,6 +1646,8 @@ const server = http.createServer(async (req, res) => {
     pathname === '/southafricaupdates' || pathname === '/southafricaupdates/' ||
     pathname === '/sondaughter' || pathname === '/sondaughter/' ||
     pathname === '/247prayers' || pathname === '/247prayers/' || pathname === '/prayer' || pathname === '/prayer-room' ||
+    pathname === '/live-radio' || pathname === '/live-radio/' || pathname === '/radio' || pathname === '/radio/' ||
+    pathname === '/prayer-time' || pathname === '/prayer-time/' || pathname === '/time-converter' || pathname === '/time-converter/' || pathname === '/midnight-prayer-time' || pathname === '/midnight-prayer-time/' || pathname === '/timezone' || pathname === '/timezone/' ||
     pathname === '/sermons' || pathname === '/sermons/' || pathname === '/sermon' || pathname === '/sermon/' || pathname.startsWith('/sermon/') ||
     pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/') ||
     pathname === '/books' || pathname === '/books/' || pathname.startsWith('/books/') ||
@@ -1430,6 +1691,15 @@ const server = http.createServer(async (req, res) => {
         title = "Sons & Daughters Mentorship - Joshua's Generation";
         description = "Connect as a son or daughter under the mentorship of Apostle Joshua Iyemifokhae. Receive specialized teachings, resources, and meetings updates.";
         imageUrl = "https://joshuasgeneration.com/newsletter-preview.jpg";
+      } else if (
+        targetPath === '/prayer-time' || targetPath === '/prayer-time/' ||
+        targetPath === '/time-converter' || targetPath === '/time-converter/' ||
+        targetPath === '/midnight-prayer-time' || targetPath === '/midnight-prayer-time/' ||
+        targetPath === '/timezone' || targetPath === '/timezone/'
+      ) {
+        title = "3:00 AM WAT Global Midnight Prayer Time Converter - Joshua's Generation";
+        description = "Find the exact time 3:00 AM WAT Global Midnight Prayer begins in your country so you can set your alarm accurately.";
+        imageUrl = "https://joshuasgeneration.com/favicon.png";
       } else if (targetPath.startsWith('/sermon/')) {
         const id = targetPath.split('/').pop();
         if (pool) {
@@ -1550,6 +1820,7 @@ const server = http.createServer(async (req, res) => {
                 await pool.query('DELETE FROM subscribers WHERE LOWER(email) = $1', [email]);
                 await pool.query('DELETE FROM sa_subscribers WHERE LOWER(email) = $1', [email]);
                 await pool.query('DELETE FROM sd_subscribers WHERE LOWER(email) = $1', [email]);
+                await pool.query('DELETE FROM midnight_prayer_subscribers WHERE LOWER(email) = $1', [email]);
               } else {
                 if (fs.existsSync(SUBSCRIBERS_FILE)) {
                   let subs = JSON.parse(fs.readFileSync(SUBSCRIBERS_FILE, 'utf-8'));
@@ -1565,6 +1836,11 @@ const server = http.createServer(async (req, res) => {
                   let sdSubs = JSON.parse(fs.readFileSync(SD_SUBSCRIBERS_FILE, 'utf-8'));
                   sdSubs = sdSubs.filter(s => s.email.toLowerCase() !== email);
                   fs.writeFileSync(SD_SUBSCRIBERS_FILE, JSON.stringify(sdSubs, null, 2), 'utf-8');
+                }
+                if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+                  let mpSubs = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+                  mpSubs = mpSubs.filter(s => s.email.toLowerCase() !== email);
+                  fs.writeFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, JSON.stringify(mpSubs, null, 2), 'utf-8');
                 }
               }
             }
@@ -2450,6 +2726,179 @@ Joshua's Generation`;
     }
   }
 
+  // --- GET Midnight Prayer Subscribers ---
+  if (pathname === '/api/admin/midnight-prayer/subscribers' && method === 'GET') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    try {
+      if (pool) {
+        const result = await pool.query('SELECT * FROM midnight_prayer_subscribers WHERE is_active = true ORDER BY created_at DESC');
+        return sendJson(res, 200, result.rows);
+      } else {
+        let subscribers = [];
+        if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+          subscribers = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+        }
+        return sendJson(res, 200, subscribers.filter(s => s.is_active !== false).sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()));
+      }
+    } catch (err) {
+      console.error('Fetch Midnight Prayer subscribers error:', err);
+      return sendJson(res, 500, { error: 'Internal Server Error' });
+    }
+  }
+
+  // --- PUT Update Midnight Prayer Subscriber (Fix/Edit Email or Name) ---
+  if (pathname.startsWith('/api/admin/midnight-prayer/subscribers/') && method === 'PUT') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    const id = pathname.split('/').pop();
+    try {
+      const body = await getJsonBody(req);
+      const rawEmail = String(body.email || '').trim();
+      const cleanName = String(body.name || '').trim();
+      const fixedEmail = cleanAndFixEmail(rawEmail) || rawEmail.toLowerCase();
+      if (!fixedEmail || !fixedEmail.includes('@')) {
+        return sendJson(res, 400, { error: 'Valid email address is required' });
+      }
+      if (pool) {
+        await pool.query(
+          'UPDATE midnight_prayer_subscribers SET email = $1, name = $2 WHERE id = $3',
+          [fixedEmail, cleanName, id]
+        );
+      } else if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+        const subs = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+        const idx = subs.findIndex(s => s.id === id);
+        if (idx > -1) {
+          subs[idx].email = fixedEmail;
+          subs[idx].name = cleanName;
+          fs.writeFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, JSON.stringify(subs, null, 2), 'utf-8');
+        }
+      }
+      return sendJson(res, 200, { success: true, email: fixedEmail, name: cleanName });
+    } catch (err) {
+      console.error('Update Midnight Prayer subscriber error:', err);
+      return sendJson(res, 500, { error: err.message || 'Failed to update subscriber' });
+    }
+  }
+
+  // --- DELETE Midnight Prayer Subscriber ---
+  if (pathname.startsWith('/api/admin/midnight-prayer/subscribers/') && method === 'DELETE') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+    const id = pathname.split('/').pop();
+    try {
+      if (pool) {
+        await pool.query('DELETE FROM midnight_prayer_subscribers WHERE id = $1', [id]);
+      } else {
+        if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+          let subs = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+          subs = subs.filter(s => s.id !== id);
+          fs.writeFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, JSON.stringify(subs, null, 2), 'utf-8');
+        }
+      }
+      return sendJson(res, 200, { success: true, message: 'Subscriber deleted successfully' });
+    } catch (err) {
+      console.error('Delete Midnight Prayer subscriber error:', err);
+      return sendJson(res, 500, { error: 'Internal Server Error' });
+    }
+  }
+
+  // --- Send Bulk Email to Midnight Prayer Subscribers ---
+  if (pathname === '/api/admin/midnight-prayer/subscribers/email' && method === 'POST') {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Unauthorized' });
+    }
+
+    let body;
+    try {
+      body = await getJsonBody(req);
+    } catch (e) {
+      return sendJson(res, 400, { error: 'Invalid JSON body' });
+    }
+
+    const { subject, htmlBody, testEmail } = body;
+    if (!subject || !htmlBody) {
+      return sendJson(res, 400, { error: 'Subject and email body are required' });
+    }
+
+    try {
+      let subscribers = [];
+      if (testEmail) {
+        subscribers = [{ name: 'Test Midnight Prayer Participant', email: testEmail }];
+      } else {
+        if (pool) {
+          const result = await pool.query('SELECT name, email FROM midnight_prayer_subscribers WHERE is_active = true');
+          subscribers = result.rows;
+        } else {
+          if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+            const allSubs = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+            subscribers = allSubs.filter(s => s.is_active !== false);
+          }
+        }
+      }
+
+      if (subscribers.length === 0) {
+        return sendJson(res, 200, { success: true, count: 0, message: 'No active Global Midnight Prayer subscribers found.' });
+      }
+
+      (async () => {
+        let successCount = 0;
+        let failCount = 0;
+        for (const sub of subscribers) {
+          const email = sub.email;
+          const fullName = sub.name || email.split('@')[0];
+          const nameParts = (sub.name || '').trim().split(/\s+/);
+          const firstName = nameParts[0] || email.split('@')[0];
+          const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
+
+          const personalizedSubject = subject
+            .replace(/\{\{name\}\}/gi, fullName)
+            .replace(/\{\{firstName\}\}/gi, firstName)
+            .replace(/\{\{lastName\}\}/gi, lastName);
+
+          const personalizedBodyText = htmlBody
+            .replace(/\{\{name\}\}/gi, fullName)
+            .replace(/\{\{firstName\}\}/gi, firstName)
+            .replace(/\{\{lastName\}\}/gi, lastName);
+
+          const emailTemplateHtml = wrapInEmailTemplate(personalizedSubject, personalizedBodyText);
+          const personalizedHtml = emailTemplateHtml.replace('{{RECIPIENT_EMAIL}}', encodeURIComponent(email) + '&segment=midnight-prayer');
+
+          const sent = await sendZeptoEmail(email, fullName, personalizedSubject, personalizedHtml);
+          if (sent && sent.success) successCount++;
+          else failCount++;
+          
+          await new Promise(r => setTimeout(r, 200));
+        }
+        console.log(`[Midnight Prayer Bulk Email] Broadcaster complete. Sent to: ${subscribers.length}. Success: ${successCount}, Failed: ${failCount}`);
+      })().catch(err => {
+        console.error('[Midnight Prayer Bulk Email] Background broadcaster encountered an error:', err);
+      });
+
+      await recordEmailHistory({
+        subject,
+        htmlBody,
+        recipientType: 'midnight-prayer',
+        recipientCount: subscribers.length,
+        sendMode: testEmail ? 'test' : 'broadcast',
+        testEmail: testEmail || null,
+        status: 'sent'
+      });
+
+      return sendJson(res, 202, { success: true, count: subscribers.length, message: `Broadcasting email to ${subscribers.length} Global Midnight Prayer participants in the background.` });
+    } catch (err) {
+      console.error('Midnight Prayer bulk email sending setup failed:', err);
+      return sendJson(res, 500, { error: 'Internal Server Error' });
+    }
+  }
+
   // --- GET Email History ---
   if (pathname === '/api/admin/email-history' && method === 'GET') {
     const user = await getAuthenticatedUser(req);
@@ -2555,12 +3004,22 @@ Joshua's Generation`;
           subs = subs.filter(s => s.email.trim().toLowerCase() !== cleanEmail.toLowerCase());
           fs.writeFileSync(OLD_SUBSCRIBERS_FILE, JSON.stringify(subs, null, 2), 'utf-8');
         }
+      } else if (segment === 'midnight-prayer') {
+        if (pool) {
+          await pool.query('DELETE FROM midnight_prayer_subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
+        }
+        if (fs.existsSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE)) {
+          let subs = JSON.parse(fs.readFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, 'utf-8'));
+          subs = subs.filter(s => s.email.trim().toLowerCase() !== cleanEmail.toLowerCase());
+          fs.writeFileSync(MIDNIGHT_PRAYER_SUBSCRIBERS_FILE, JSON.stringify(subs, null, 2), 'utf-8');
+        }
       } else {
         if (pool) {
           await pool.query('DELETE FROM subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
           await pool.query('DELETE FROM old_subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
           await pool.query('DELETE FROM sa_subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
           await pool.query('DELETE FROM sd_subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
+          await pool.query('DELETE FROM midnight_prayer_subscribers WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
         }
         if (fs.existsSync(SUBSCRIBERS_FILE)) {
           let subs = JSON.parse(fs.readFileSync(SUBSCRIBERS_FILE, 'utf-8'));
@@ -3687,14 +4146,346 @@ Joshua's Generation`;
   if (pathname === '/api/radio' && method === 'GET') {
     try {
       if (pool) {
-        const result = await pool.query('SELECT url, active FROM radio WHERE id = 1');
-        sendJson(res, 200, result.rows[0]);
+        const result = await pool.query('SELECT url, active, title, description, banner_url, current_session_id FROM radio WHERE id = 1');
+        sendJson(res, 200, result.rows[0] || { url: 'https://mixlr.com/users/8375836/embed', active: false, title: '', description: '', banner_url: '', current_session_id: '' });
       } else {
         const data = JSON.parse(fs.readFileSync(RADIO_FILE, 'utf-8'));
-        sendJson(res, 200, data);
+        sendJson(res, 200, {
+          url: data.url || 'https://mixlr.com/users/8375836/embed',
+          active: Boolean(data.active),
+          title: data.title || '',
+          description: data.description || '',
+          banner_url: data.banner_url || '',
+          current_session_id: data.current_session_id || ''
+        });
       }
     } catch (e) {
       sendJson(res, 500, { error: 'Failed to retrieve radio settings' });
+    }
+    return;
+  }
+
+  // GET Radio Mixlr Sync Metadata
+  if (pathname === '/api/radio/sync-mixlr' && method === 'GET') {
+    try {
+      const targetUrl = parsedUrl.searchParams.get('url') || 'https://mixlr.com/users/8375836/embed';
+      const meta = await fetchMixlrMetadata(targetUrl);
+      sendJson(res, 200, { success: true, ...meta });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Failed to sync Mixlr metadata' });
+    }
+    return;
+  }
+
+  // GET Radio Live SSE Stream
+  if (pathname === '/api/radio/stream' && method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+      'X-Accel-Buffering': 'no'
+    });
+
+    radioStreamClients.add(res);
+    res.write(`data: ${JSON.stringify({ type: 'init', listeners: radioStreamClients.size })}\n\n`);
+    broadcastRadioEvent('listeners', { listeners: radioStreamClients.size });
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': keepalive\n\n');
+      } catch (err) {
+        clearInterval(heartbeat);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      radioStreamClients.delete(res);
+      broadcastRadioEvent('listeners', { listeners: radioStreamClients.size });
+    });
+    return;
+  }
+
+  // GET Radio Broadcast Sessions (Archive & Current)
+  if (pathname === '/api/radio/sessions' && method === 'GET') {
+    try {
+      if (pool) {
+        const result = await pool.query(`
+          SELECT s.*,
+            (SELECT COUNT(*)::int FROM radio_comments c WHERE c.session_id = s.id) AS comment_count
+          FROM radio_sessions s
+          ORDER BY s.started_at DESC
+        `);
+        sendJson(res, 200, result.rows);
+      } else {
+        const sessionsList = fs.existsSync(RADIO_SESSIONS_FILE) ? JSON.parse(fs.readFileSync(RADIO_SESSIONS_FILE, 'utf-8')) : [];
+        const commentsList = fs.existsSync(RADIO_COMMENTS_FILE) ? JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')) : [];
+        const enriched = sessionsList.map(s => ({
+          ...s,
+          comment_count: commentsList.filter(c => c.session_id === s.id).length
+        })).sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime());
+        sendJson(res, 200, enriched);
+      }
+    } catch (e) {
+      console.error('Error fetching radio sessions:', e);
+      sendJson(res, 500, { error: 'Failed to retrieve radio sessions' });
+    }
+    return;
+  }
+
+  // DELETE Radio Broadcast Session
+  if (pathname.startsWith('/api/radio/sessions/') && method === 'DELETE') {
+    try {
+      const sessionId = decodeURIComponent(pathname.substring('/api/radio/sessions/'.length));
+      if (pool) {
+        await pool.query('DELETE FROM radio_comments WHERE session_id = $1', [sessionId]);
+        await pool.query('DELETE FROM radio_sessions WHERE id = $1', [sessionId]);
+      } else {
+        if (fs.existsSync(RADIO_SESSIONS_FILE)) {
+          const sessionsList = JSON.parse(fs.readFileSync(RADIO_SESSIONS_FILE, 'utf-8')).filter(s => s.id !== sessionId);
+          fs.writeFileSync(RADIO_SESSIONS_FILE, JSON.stringify(sessionsList, null, 2), 'utf-8');
+        }
+        if (fs.existsSync(RADIO_COMMENTS_FILE)) {
+          const commentsList = JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')).filter(c => c.session_id !== sessionId);
+          fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify(commentsList, null, 2), 'utf-8');
+        }
+      }
+      sendJson(res, 200, { success: true });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Failed to delete radio session' });
+    }
+    return;
+  }
+
+  // GET Radio Session Comments
+  if (pathname === '/api/radio/comments' && method === 'GET') {
+    try {
+      let sessionId = parsedUrl.searchParams.get('sessionId') || '';
+
+      if (sessionId === 'all') {
+        if (pool) {
+          const cRes = await pool.query(
+            'SELECT id, session_id, user_name, message, is_pinned, is_admin, created_at FROM radio_comments ORDER BY created_at DESC'
+          );
+          sendJson(res, 200, { session_id: 'all', comments: cRes.rows });
+        } else {
+          const commentsList = fs.existsSync(RADIO_COMMENTS_FILE) ? JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')) : [];
+          const sorted = [...commentsList].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+          sendJson(res, 200, { session_id: 'all', comments: sorted });
+        }
+        return;
+      }
+
+      if (!sessionId) {
+        if (pool) {
+          const rRes = await pool.query('SELECT current_session_id FROM radio WHERE id = 1');
+          sessionId = rRes.rows[0]?.current_session_id || '';
+          if (!sessionId) {
+            const sRes = await pool.query('SELECT id FROM radio_sessions ORDER BY started_at DESC LIMIT 1');
+            sessionId = sRes.rows[0]?.id || '';
+          }
+        } else {
+          const rData = fs.existsSync(RADIO_FILE) ? JSON.parse(fs.readFileSync(RADIO_FILE, 'utf-8')) : {};
+          sessionId = rData.current_session_id || '';
+          if (!sessionId && fs.existsSync(RADIO_SESSIONS_FILE)) {
+            const sList = JSON.parse(fs.readFileSync(RADIO_SESSIONS_FILE, 'utf-8'));
+            if (sList.length > 0) sessionId = sList[0].id;
+          }
+        }
+      }
+
+      if (!sessionId) {
+        sendJson(res, 200, { session_id: '', comments: [] });
+        return;
+      }
+
+      if (pool) {
+        const cRes = await pool.query(
+          'SELECT id, session_id, user_name, message, is_pinned, is_admin, created_at FROM radio_comments WHERE session_id = $1 ORDER BY created_at ASC',
+          [sessionId]
+        );
+        sendJson(res, 200, { session_id: sessionId, comments: cRes.rows });
+      } else {
+        const commentsList = fs.existsSync(RADIO_COMMENTS_FILE) ? JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')) : [];
+        const filtered = commentsList.filter(c => c.session_id === sessionId);
+        sendJson(res, 200, { session_id: sessionId, comments: filtered });
+      }
+    } catch (e) {
+      console.error('Error fetching radio comments:', e);
+      sendJson(res, 500, { error: 'Failed to retrieve radio comments' });
+    }
+    return;
+  }
+
+  // POST Radio Comment
+  if (pathname === '/api/radio/comments' && method === 'POST') {
+    try {
+      const body = await getJsonBody(req);
+      const { session_id, user_name, message } = body;
+      if (!user_name || !message || !String(message).trim()) {
+        sendJson(res, 400, { error: 'Name and comment message are required' });
+        return;
+      }
+
+      const cleanName = String(user_name).trim().slice(0, 80);
+      const authUser = await getAuthenticatedUser(req);
+      const isAdminUser = Boolean(authUser && (authUser.role === 'admin' || authUser.role === 'superadmin'));
+
+      // Check reserved admin names for non-logged-in users
+      const normalizedName = cleanName.toLowerCase().replace(/['’`]/g, '');
+      const isReservedName =
+        normalizedName === 'admin' ||
+        normalizedName === 'administrator' ||
+        normalizedName === 'superadmin' ||
+        normalizedName.includes('admin') ||
+        normalizedName.includes('joshua generation') ||
+        normalizedName.includes('joshuas generation') ||
+        normalizedName.includes('joshuasgeneration') ||
+        normalizedName.includes('apostle joshua');
+
+      if (isReservedName && !isAdminUser) {
+        sendJson(res, 403, {
+          error: "The name 'Admin' or 'Joshua's Generation' is reserved for logged-in administrators. Please use another name."
+        });
+        return;
+      }
+
+      let targetSessionId = session_id || '';
+      if (!targetSessionId) {
+        if (pool) {
+          const rRes = await pool.query('SELECT current_session_id, url, title, description, banner_url, active FROM radio WHERE id = 1');
+          const rRow = rRes.rows[0];
+          targetSessionId = rRow?.current_session_id || '';
+          if (!targetSessionId) {
+            targetSessionId = `rs_${Date.now()}`;
+            await pool.query(
+              `INSERT INTO radio_sessions (id, title, description, banner_url, mixlr_url, started_at, is_live)
+               VALUES ($1, $2, $3, $4, $5, NOW(), $6)`,
+              [targetSessionId, rRow?.title || 'Live Radio Broadcast', rRow?.description || '', rRow?.banner_url || '', rRow?.url || '', Boolean(rRow?.active)]
+            );
+            await pool.query('UPDATE radio SET current_session_id = $1 WHERE id = 1', [targetSessionId]);
+          }
+        } else {
+          const rData = fs.existsSync(RADIO_FILE) ? JSON.parse(fs.readFileSync(RADIO_FILE, 'utf-8')) : {};
+          targetSessionId = rData.current_session_id || '';
+          if (!targetSessionId) {
+            targetSessionId = `rs_${Date.now()}`;
+            const sList = fs.existsSync(RADIO_SESSIONS_FILE) ? JSON.parse(fs.readFileSync(RADIO_SESSIONS_FILE, 'utf-8')) : [];
+            sList.unshift({
+              id: targetSessionId,
+              title: rData.title || 'Live Radio Broadcast',
+              description: rData.description || '',
+              banner_url: rData.banner_url || '',
+              mixlr_url: rData.url || '',
+              started_at: new Date().toISOString(),
+              ended_at: null,
+              is_live: Boolean(rData.active)
+            });
+            fs.writeFileSync(RADIO_SESSIONS_FILE, JSON.stringify(sList, null, 2), 'utf-8');
+            rData.current_session_id = targetSessionId;
+            fs.writeFileSync(RADIO_FILE, JSON.stringify(rData, null, 2), 'utf-8');
+          }
+        }
+      }
+
+      const newComment = {
+        id: `rc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        session_id: targetSessionId,
+        user_name: cleanName,
+        message: String(message).trim().slice(0, 1000),
+        is_pinned: false,
+        is_admin: isAdminUser,
+        created_at: new Date().toISOString()
+      };
+
+      if (pool) {
+        await pool.query(
+          `INSERT INTO radio_comments (id, session_id, user_name, message, is_pinned, is_admin, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [newComment.id, newComment.session_id, newComment.user_name, newComment.message, false, isAdminUser, newComment.created_at]
+        );
+      } else {
+        const commentsList = fs.existsSync(RADIO_COMMENTS_FILE) ? JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')) : [];
+        commentsList.push(newComment);
+        fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify(commentsList, null, 2), 'utf-8');
+      }
+
+      broadcastRadioEvent('comment', { comment: newComment });
+      sendJson(res, 200, { success: true, comment: newComment });
+    } catch (e) {
+      console.error('Error posting radio comment:', e);
+      sendJson(res, 500, { error: 'Failed to post comment' });
+    }
+    return;
+  }
+
+  // POST Pin/Unpin Radio Comment (Admin Only)
+  if (pathname === '/api/radio/comments/pin' && method === 'POST') {
+    try {
+      const authUser = await getAuthenticatedUser(req);
+      if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+        sendJson(res, 401, { error: 'Admin authentication required to pin comments' });
+        return;
+      }
+
+      const body = await getJsonBody(req);
+      const { id, session_id, is_pinned } = body;
+      if (!id) {
+        sendJson(res, 400, { error: 'Comment ID is required' });
+        return;
+      }
+
+      const shouldPin = Boolean(is_pinned);
+
+      if (pool) {
+        if (shouldPin && session_id) {
+          await pool.query('UPDATE radio_comments SET is_pinned = false WHERE session_id = $1', [session_id]);
+        }
+        await pool.query('UPDATE radio_comments SET is_pinned = $1 WHERE id = $2', [shouldPin, id]);
+      } else if (fs.existsSync(RADIO_COMMENTS_FILE)) {
+        const commentsList = JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8'));
+        for (const c of commentsList) {
+          if (shouldPin && session_id && c.session_id === session_id) {
+            c.is_pinned = false;
+          }
+          if (c.id === id) {
+            c.is_pinned = shouldPin;
+          }
+        }
+        fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify(commentsList, null, 2), 'utf-8');
+      }
+
+      broadcastRadioEvent('comment_pinned', { id, session_id, is_pinned: shouldPin });
+      sendJson(res, 200, { success: true, id, is_pinned: shouldPin });
+    } catch (e) {
+      console.error('Error pinning radio comment:', e);
+      sendJson(res, 500, { error: 'Failed to pin comment' });
+    }
+    return;
+  }
+
+  // DELETE Radio Comment (Admin Moderation)
+  if (pathname.startsWith('/api/radio/comments/') && method === 'DELETE') {
+    try {
+      const authUser = await getAuthenticatedUser(req);
+      if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+        sendJson(res, 401, { error: 'Admin authentication required to delete comments' });
+        return;
+      }
+      const commentId = decodeURIComponent(pathname.substring('/api/radio/comments/'.length));
+      if (pool) {
+        await pool.query('DELETE FROM radio_comments WHERE id = $1', [commentId]);
+      } else {
+        if (fs.existsSync(RADIO_COMMENTS_FILE)) {
+          const commentsList = JSON.parse(fs.readFileSync(RADIO_COMMENTS_FILE, 'utf-8')).filter(c => c.id !== commentId);
+          fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify(commentsList, null, 2), 'utf-8');
+        }
+      }
+      broadcastRadioEvent('comment_deleted', { id: commentId });
+      sendJson(res, 200, { success: true });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Failed to delete comment' });
     }
     return;
   }
@@ -5121,6 +5912,32 @@ Joshua's Generation`;
         [subId, form.id, form.slug, JSON.stringify(data.answers || {}), ip, userAgent]
       );
 
+      // Auto-sync Global Midnight Prayer form submissions into midnight_prayer_subscribers
+      if (form.slug === 'december-global-midnight-prayer-2026' && data.answers) {
+        try {
+          const rawEmail = String(data.answers.f_email || '').trim();
+          const rawName = String(data.answers.f_name || '').trim();
+          const fixedEmail = cleanAndFixEmail(rawEmail);
+          if (fixedEmail) {
+            const mpId = crypto.randomUUID();
+            await pool.query(
+              `INSERT INTO midnight_prayer_subscribers (id, email, name, is_active, created_at)
+               VALUES ($1, $2, $3, true, NOW())
+               ON CONFLICT (email) DO UPDATE
+               SET is_active = true,
+                   name = CASE
+                     WHEN midnight_prayer_subscribers.name IS NULL OR midnight_prayer_subscribers.name = ''
+                     THEN EXCLUDED.name
+                     ELSE midnight_prayer_subscribers.name
+                   END`,
+              [mpId, fixedEmail, rawName]
+            );
+          }
+        } catch (mpErr) {
+          console.error('Failed to auto-sync midnight prayer subscriber:', mpErr.message);
+        }
+      }
+
       sendJson(res, 200, {
         success: true,
         submissionId: subId,
@@ -6396,19 +7213,136 @@ except Exception as e:
   // POST Radio Settings
   if (pathname === '/api/radio' && method === 'POST') {
     try {
-      const { url, active } = await getJsonBody(req);
+      const body = await getJsonBody(req);
+      const { url, active, title, description, banner_url, start_new_session } = body;
       if (url === undefined || active === undefined) {
         sendJson(res, 400, { error: 'Radio url and active are required' });
         return;
       }
 
-      if (pool) {
-        await pool.query('UPDATE radio SET url = $1, active = $2 WHERE id = 1', [url, active]);
-      } else {
-        fs.writeFileSync(RADIO_FILE, JSON.stringify({ url, active }, null, 2), 'utf-8');
+      // If going live and title or banner_url aren't explicitly provided, try auto-syncing from Mixlr
+      let finalTitle = title;
+      let finalDescription = description;
+      let finalBannerUrl = banner_url;
+
+      if (active && (!finalTitle || !finalBannerUrl)) {
+        const meta = await fetchMixlrMetadata(url);
+        if (!finalTitle) finalTitle = meta.title;
+        if (!finalDescription) finalDescription = meta.description;
+        if (!finalBannerUrl) finalBannerUrl = meta.banner_url;
       }
-      sendJson(res, 200, { success: true });
+
+      let currentSessionId = '';
+      let prevActive = false;
+
+      if (pool) {
+        const prevRes = await pool.query('SELECT active, current_session_id, title, description, banner_url FROM radio WHERE id = 1');
+        const prevRow = prevRes.rows[0] || {};
+        prevActive = Boolean(prevRow.active);
+        currentSessionId = prevRow.current_session_id || '';
+        if (finalTitle === undefined) finalTitle = prevRow.title || 'Joshua Generation Live Radio';
+        if (finalDescription === undefined) finalDescription = prevRow.description || 'Broadcasting Sermons, Prophetic Word & Worship Live';
+        if (finalBannerUrl === undefined) finalBannerUrl = prevRow.banner_url || '';
+
+        if (active && (!prevActive || !currentSessionId || start_new_session)) {
+          if (currentSessionId) {
+            await pool.query('UPDATE radio_sessions SET is_live = false, ended_at = NOW() WHERE id = $1', [currentSessionId]);
+          }
+          currentSessionId = `rs_${Date.now()}`;
+          await pool.query(
+            `INSERT INTO radio_sessions (id, title, description, banner_url, mixlr_url, started_at, is_live)
+             VALUES ($1, $2, $3, $4, $5, NOW(), true)`,
+            [currentSessionId, finalTitle, finalDescription, finalBannerUrl, url]
+          );
+        } else if (active && currentSessionId) {
+          await pool.query(
+            `UPDATE radio_sessions SET title = $1, description = $2, banner_url = $3, mixlr_url = $4, is_live = true WHERE id = $5`,
+            [finalTitle, finalDescription, finalBannerUrl, url, currentSessionId]
+          );
+        } else if (!active && currentSessionId) {
+          await pool.query(
+            `UPDATE radio_sessions SET is_live = false, ended_at = COALESCE(ended_at, NOW()) WHERE id = $1`,
+            [currentSessionId]
+          );
+        }
+
+        await pool.query(
+          'UPDATE radio SET url = $1, active = $2, title = $3, description = $4, banner_url = $5, current_session_id = $6 WHERE id = 1',
+          [url, active, finalTitle, finalDescription, finalBannerUrl, currentSessionId]
+        );
+      } else {
+        const prevData = fs.existsSync(RADIO_FILE) ? JSON.parse(fs.readFileSync(RADIO_FILE, 'utf-8')) : {};
+        prevActive = Boolean(prevData.active);
+        currentSessionId = prevData.current_session_id || '';
+        if (finalTitle === undefined) finalTitle = prevData.title || 'Joshua Generation Live Radio';
+        if (finalDescription === undefined) finalDescription = prevData.description || 'Broadcasting Sermons, Prophetic Word & Worship Live';
+        if (finalBannerUrl === undefined) finalBannerUrl = prevData.banner_url || '';
+
+        const sessionsList = fs.existsSync(RADIO_SESSIONS_FILE) ? JSON.parse(fs.readFileSync(RADIO_SESSIONS_FILE, 'utf-8')) : [];
+
+        if (active && (!prevActive || !currentSessionId || start_new_session)) {
+          if (currentSessionId) {
+            const oldIdx = sessionsList.findIndex(s => s.id === currentSessionId);
+            if (oldIdx > -1) {
+              sessionsList[oldIdx].is_live = false;
+              sessionsList[oldIdx].ended_at = new Date().toISOString();
+            }
+          }
+          currentSessionId = `rs_${Date.now()}`;
+          sessionsList.unshift({
+            id: currentSessionId,
+            title: finalTitle,
+            description: finalDescription,
+            banner_url: finalBannerUrl,
+            mixlr_url: url,
+            started_at: new Date().toISOString(),
+            ended_at: null,
+            is_live: true
+          });
+        } else if (active && currentSessionId) {
+          const idx = sessionsList.findIndex(s => s.id === currentSessionId);
+          if (idx > -1) {
+            sessionsList[idx].title = finalTitle;
+            sessionsList[idx].description = finalDescription;
+            sessionsList[idx].banner_url = finalBannerUrl;
+            sessionsList[idx].mixlr_url = url;
+            sessionsList[idx].is_live = true;
+          }
+        } else if (!active && currentSessionId) {
+          const idx = sessionsList.findIndex(s => s.id === currentSessionId);
+          if (idx > -1) {
+            sessionsList[idx].is_live = false;
+            if (!sessionsList[idx].ended_at) sessionsList[idx].ended_at = new Date().toISOString();
+          }
+        }
+
+        fs.writeFileSync(RADIO_SESSIONS_FILE, JSON.stringify(sessionsList, null, 2), 'utf-8');
+        fs.writeFileSync(
+          RADIO_FILE,
+          JSON.stringify({
+            url,
+            active,
+            title: finalTitle,
+            description: finalDescription,
+            banner_url: finalBannerUrl,
+            current_session_id: currentSessionId
+          }, null, 2),
+          'utf-8'
+        );
+      }
+
+      const updatedState = {
+        url,
+        active,
+        title: finalTitle,
+        description: finalDescription,
+        banner_url: finalBannerUrl,
+        current_session_id: currentSessionId
+      };
+      broadcastRadioEvent('radio_state', { radio: updatedState });
+      sendJson(res, 200, { success: true, radio: updatedState });
     } catch (e) {
+      console.error('Failed to save radio settings:', e);
       sendJson(res, 500, { error: 'Failed to save radio settings' });
     }
     return;

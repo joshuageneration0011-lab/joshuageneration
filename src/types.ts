@@ -196,3 +196,26 @@ export interface FormSubmission {
   created_at: string;
 }
 
+export interface RadioSession {
+  id: string;
+  title: string;
+  description?: string;
+  banner_url?: string;
+  mixlr_url: string;
+  started_at: string;
+  ended_at?: string | null;
+  is_live: boolean;
+  comment_count?: number;
+}
+
+export interface RadioComment {
+  id: string;
+  session_id: string;
+  user_name: string;
+  message: string;
+  is_pinned?: boolean;
+  is_admin?: boolean;
+  created_at: string;
+}
+
+

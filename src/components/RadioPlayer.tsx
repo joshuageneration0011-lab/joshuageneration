@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Radio, X, Volume2 } from 'lucide-react';
+import { Radio, X, Volume2, MessageSquare } from 'lucide-react';
 
 interface RadioPlayerProps {
   mixlrUrl: string;
   isActive: boolean;
+  onOpenPage?: () => void;
 }
 
-export default function RadioPlayer({ mixlrUrl, isActive }: RadioPlayerProps) {
+export default function RadioPlayer({ mixlrUrl, isActive, onOpenPage }: RadioPlayerProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   if (!isActive || !mixlrUrl) return null;
@@ -16,11 +17,15 @@ export default function RadioPlayer({ mixlrUrl, isActive }: RadioPlayerProps) {
   // but let's make sure the iframe src points to the embed format.
   let embedUrl = mixlrUrl;
   if (mixlrUrl.includes('mixlr.com') && !mixlrUrl.includes('/embed')) {
-    // If it's a simple profile link, try to parse it
-    const parts = mixlrUrl.split('/');
-    const username = parts[parts.length - 1] || parts[parts.length - 2];
-    if (username && username !== 'users') {
-      embedUrl = `https://mixlr.com/users/${username}/embed?autoplay=false`;
+    const subMatch = mixlrUrl.match(/^https?:\/\/([^.]+)\.mixlr\.com/i);
+    if (subMatch && subMatch[1] && subMatch[1] !== 'www' && subMatch[1] !== 'api') {
+      embedUrl = `${mixlrUrl.replace(/\/+$/, '')}/embed`;
+    } else {
+      const parts = mixlrUrl.split('/');
+      const username = parts[parts.length - 1] || parts[parts.length - 2];
+      if (username && username !== 'users') {
+        embedUrl = `https://mixlr.com/users/${username}/embed?autoplay=false`;
+      }
     }
   }
 
@@ -58,6 +63,19 @@ export default function RadioPlayer({ mixlrUrl, isActive }: RadioPlayerProps) {
               className="w-full h-full"
             />
           </div>
+
+          {onOpenPage && (
+            <button
+              onClick={() => {
+                setIsOpen(false);
+                onOpenPage();
+              }}
+              className="mt-3 w-full py-2 px-3 rounded-xl bg-royal-blue-50 hover:bg-royal-blue-100 text-royal-blue-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-royal-blue-200/60"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              Open Live Radio Page & Chat
+            </button>
+          )}
 
           <p className="text-[10px] text-gray-400 text-center mt-2.5 font-medium">
             Broadcasting Sermons, Worship & Word Live

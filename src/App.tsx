@@ -43,6 +43,8 @@ const ImageGeneratorPage = lazy(() => import('@/components/ImageGeneratorPage'))
 const CustomFormPage = lazy(() => import('@/components/CustomFormPage'));
 const CounterPage = lazy(() => import('@/components/CounterPage'));
 const PrayerRoomPage = lazy(() => import('@/components/PrayerRoomPage'));
+const LiveRadioPage = lazy(() => import('@/components/LiveRadioPage'));
+const PrayerTimePage = lazy(() => import('@/components/PrayerTimePage'));
 import type { Sermon, Book, BlogPost, Event } from '@/types';
 
 const PageLoader = () => (
@@ -84,8 +86,14 @@ const getPageFromPath = (): Page => {
   if (rawPath === '247prayers' || rawPath === 'prayer' || rawPath === 'prayer-room' || rawPath === '247prayer') {
     return '247prayers';
   }
+  if (rawPath === 'live-radio' || rawPath === 'radio') {
+    return 'live-radio';
+  }
+  if (rawPath === 'prayer-time' || rawPath === 'time-converter' || rawPath === 'midnight-prayer-time' || rawPath === 'timezone') {
+    return 'prayer-time';
+  }
 
-  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer'];
+  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'];
   if (validPages.includes(rawPath)) {
     return rawPath;
   }
@@ -120,6 +128,10 @@ export default function App() {
 
   const [mixlrUrl, setMixlrUrl] = useState('https://mixlr.com/users/8375836/embed');
   const [isRadioActive, setIsRadioActive] = useState(false);
+  const [radioTitle, setRadioTitle] = useState('');
+  const [radioDescription, setRadioDescription] = useState('');
+  const [radioBannerUrl, setRadioBannerUrl] = useState('');
+  const [radioSessionId, setRadioSessionId] = useState('');
 
   // Sync history routing on popstate & handle global auth session expiration
   useEffect(() => {
@@ -147,7 +159,7 @@ export default function App() {
     const rawPath = window.location.pathname.replace(/^\//, '').replace(/\/$/, '').trim();
     if (!rawPath) return;
 
-    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer'];
+    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'];
     
     const isStandardPage = validPages.includes(rawPath.toLowerCase()) || 
       rawPath.startsWith('blog/') || 
@@ -401,6 +413,10 @@ export default function App() {
       .then(radio => {
         setMixlrUrl(radio.url);
         setIsRadioActive(radio.active);
+        if (radio.title !== undefined) setRadioTitle(radio.title);
+        if (radio.description !== undefined) setRadioDescription(radio.description);
+        if (radio.banner_url !== undefined) setRadioBannerUrl(radio.banner_url);
+        if (radio.current_session_id !== undefined) setRadioSessionId(radio.current_session_id);
       })
       .catch(err => console.error('Failed to load radio settings:', err));
   }, [isAdminAuthenticated]);
@@ -420,11 +436,27 @@ export default function App() {
     }
   }, [isAdminAuthenticated]);
 
-  const handleUpdateRadio = async (url: string, active: boolean) => {
+  const handleUpdateRadio = async (
+    url: string,
+    active: boolean,
+    details?: {
+      title?: string;
+      description?: string;
+      banner_url?: string;
+      start_new_session?: boolean;
+    }
+  ) => {
     setMixlrUrl(url);
     setIsRadioActive(active);
+    if (details?.title !== undefined) setRadioTitle(details.title);
+    if (details?.description !== undefined) setRadioDescription(details.description);
+    if (details?.banner_url !== undefined) setRadioBannerUrl(details.banner_url);
     try {
-      await api.saveRadio(url, active);
+      const updated = await api.saveRadio(url, active, details);
+      if (updated.title !== undefined) setRadioTitle(updated.title);
+      if (updated.description !== undefined) setRadioDescription(updated.description);
+      if (updated.banner_url !== undefined) setRadioBannerUrl(updated.banner_url);
+      if (updated.current_session_id !== undefined) setRadioSessionId(updated.current_session_id);
     } catch (err) {
       console.error('Failed to save radio settings:', err);
     }
@@ -1105,6 +1137,46 @@ export default function App() {
     );
   }
 
+  if (currentPage === 'prayer-time' || currentPage === 'time-converter' || currentPage === 'midnight-prayer-time' || currentPage === 'timezone') {
+    return (
+      <div className="min-h-screen bg-[#020818]">
+        <Navbar
+          onNavigate={navigate}
+          onAdminClick={handleAdminClick}
+          currentPage={currentPage}
+        />
+        <Suspense fallback={<PageLoader />}>
+          <PrayerTimePage onBack={() => navigate('home')} />
+        </Suspense>
+        <Footer onNavigate={navigate} />
+      </div>
+    );
+  }
+
+  if (currentPage === 'live-radio' || currentPage === 'radio') {
+    return (
+      <div className="min-h-screen bg-slate-950">
+        <Navbar
+          onNavigate={navigate}
+          onAdminClick={handleAdminClick}
+          currentPage={currentPage}
+        />
+        <Suspense fallback={<PageLoader />}>
+          <LiveRadioPage
+            mixlrUrl={mixlrUrl}
+            isRadioActive={isRadioActive}
+            radioTitle={radioTitle}
+            radioDescription={radioDescription}
+            radioBannerUrl={radioBannerUrl}
+            currentSessionId={radioSessionId}
+            onBack={() => navigate('home')}
+          />
+        </Suspense>
+        <Footer onNavigate={navigate} />
+      </div>
+    );
+  }
+
   if (currentPage === 'counter') {
     return (
       <div className="min-h-screen bg-white">
@@ -1166,7 +1238,11 @@ export default function App() {
       </main>
       <Footer onNavigate={navigate} />
       <PushNotificationPrompt />
-      <RadioPlayer mixlrUrl={mixlrUrl} isActive={isRadioActive} />
+      <RadioPlayer
+        mixlrUrl={mixlrUrl}
+        isActive={isRadioActive}
+        onOpenPage={() => navigate('live-radio')}
+      />
 
         <NewsletterPopup />
     </div>
