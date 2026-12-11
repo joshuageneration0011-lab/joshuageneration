@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api, resolveApiUrl } from '../utils/api';
 import type { CustomForm, FormField } from '../types';
-import { CheckCircle2, ArrowRight, ArrowDown, AlertCircle, Send, Sparkles, Home, Lock } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ArrowDown, AlertCircle, Send, Sparkles, Home, Lock, MapPin, ShieldCheck, RefreshCw } from 'lucide-react';
 
 interface CustomFormPageProps {
   slug: string;
@@ -12,6 +12,8 @@ export default function CustomFormPage({ slug, onNavigateHome }: CustomFormPageP
   const [form, setForm] = useState<CustomForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [geoRestricted, setGeoRestricted] = useState<{ message: string; allowedCountry: string } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -31,13 +33,22 @@ export default function CustomFormPage({ slug, onNavigateHome }: CustomFormPageP
       try {
         setLoading(true);
         setError(null);
+        setGeoRestricted(null);
         const data = await api.getForm(slug);
         setForm(data);
         if (data?.title) {
           document.title = `${data.title} - Joshua's Generation`;
         }
       } catch (err: any) {
-        setError(err.message || 'Failed to load form.');
+        if (err?.code === 'GEO_RESTRICTED') {
+          setGeoRestricted({
+            message: err.message || 'This link is only available for South Africans.',
+            allowedCountry: err.allowedCountry || 'South Africa',
+          });
+          document.title = "Location-Restricted Link - Joshua's Generation";
+        } else {
+          setError(err.message || 'Failed to load form.');
+        }
       } finally {
         setLoading(false);
       }
@@ -45,7 +56,7 @@ export default function CustomFormPage({ slug, onNavigateHome }: CustomFormPageP
     if (slug) {
       loadForm();
     }
-  }, [slug]);
+  }, [slug, reloadNonce]);
 
   const handleInputChange = (fieldId: string, value: any) => {
     setAnswers(prev => ({
@@ -116,6 +127,66 @@ export default function CustomFormPage({ slug, onNavigateHome }: CustomFormPageP
     );
   }
 
+  if (geoRestricted) {
+    return (
+      <div className="min-h-screen bg-gray-50 relative flex items-center justify-center py-20 px-4">
+        {/* Pop-up Modal Overlay */}
+        <div
+          className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="geo-restricted-title"
+        >
+          <div className="bg-white border border-gray-200 rounded-3xl max-w-md w-full shadow-2xl p-7 sm:p-8 text-center space-y-6 relative overflow-hidden">
+            <div className="w-16 h-16 bg-amber-50 border-2 border-amber-200 rounded-2xl flex items-center justify-center mx-auto text-amber-600 shadow-sm">
+              <MapPin className="w-8 h-8" />
+            </div>
+
+            <div className="space-y-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold uppercase tracking-wider">
+                South Africa Only
+              </span>
+              <h2
+                id="geo-restricted-title"
+                className="text-xl sm:text-2xl font-extrabold text-gray-900 pt-1"
+              >
+                {geoRestricted.message}
+              </h2>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                This link can only be opened by people currently located in {geoRestricted.allowedCountry}.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNavigateHome) {
+                    onNavigateHome();
+                  } else {
+                    window.location.href = '/';
+                  }
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0b1329] hover:bg-[#152347] text-white text-sm font-bold transition-all cursor-pointer shadow-md"
+              >
+                <Home className="w-4 h-4" />
+                Return to Home
+              </button>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold transition-all cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Try Again
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (error || !form) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center py-20 px-4">
@@ -176,6 +247,17 @@ export default function CustomFormPage({ slug, onNavigateHome }: CustomFormPageP
       <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[700px] h-[700px] bg-gradient-to-b from-amber-100/50 via-blue-50/40 to-transparent rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-3xl mx-auto relative z-10 space-y-8">
+        {/* Admin-only confirmation banner when bypassing South Africa geo-restriction */}
+        {(form as any)._geoBypassedByAdmin && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300/80 text-amber-950 text-xs sm:text-sm flex items-start sm:items-center gap-3 shadow-sm">
+            <ShieldCheck className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <strong>Admin Access Active:</strong> This link is location-restricted to{' '}
+              <strong>{(form as any)._geoAllowedCountry || 'South Africa'}</strong> only. You are able to view and test it because you are logged in as an admin.
+            </div>
+          </div>
+        )}
+
         {/* Banner image if available */}
         {form.banner_image_url && (
           <div className="rounded-3xl overflow-hidden border border-gray-200 shadow-lg h-48 sm:h-64 relative bg-white">

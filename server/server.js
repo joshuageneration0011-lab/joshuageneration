@@ -7,6 +7,160 @@ import webpush from 'web-push';
 import { exec } from 'child_process';
 import { DEFAULT_PRIVACY_POLICY, DEFAULT_TERMS_OF_SERVICE } from './legal_defaults.js';
 
+let geoipLookupLib = null;
+try {
+  const geoMod = await import('geoip-lite');
+  geoipLookupLib = geoMod.default || geoMod;
+} catch (geoLoadErr) {
+  console.warn('Warning: geoip-lite not available, will use HTTP geo fallback if needed:', geoLoadErr.message);
+}
+
+const GEO_RESTRICTED_FORMS = {
+  'south-africa-special-meeting': {
+    countryCode: 'ZA',
+    countryName: 'South Africa',
+    message: 'This link is only available for South Africans.'
+  }
+};
+
+const geoCountryCache = new Map();
+const GEO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+function getClientIp(req) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (cfIp) return String(cfIp).trim().replace(/^::ffff:/, '');
+  const realIp = req.headers['x-real-ip'];
+  if (realIp) return String(realIp).trim().replace(/^::ffff:/, '');
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) {
+    const first = String(xff).split(',')[0].trim();
+    if (first) return first.replace(/^::ffff:/, '');
+  }
+  const remote = req.socket?.remoteAddress || '';
+  return String(remote).replace(/^::ffff:/, '');
+}
+
+function isPrivateOrLocalIp(ip) {
+  if (!ip) return true;
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('169.254.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) return true;
+  if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:')) return true;
+  return false;
+}
+
+async function resolveClientCountryCode(req) {
+  // 1. Trust Cloudflare header if present
+  const cfCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
+  if (cfCountry && cfCountry.length === 2 && cfCountry !== 'XX' && cfCountry !== 'T1') {
+    return cfCountry;
+  }
+
+  const ip = getClientIp(req);
+  if (!ip || isPrivateOrLocalIp(ip)) {
+    return null;
+  }
+
+  // 2. Check in-memory cache
+  const cached = geoCountryCache.get(ip);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.countryCode;
+  }
+
+  let countryCode = null;
+
+  // 3. Instant offline lookup via geoip-lite (zero rate limits)
+  if (geoipLookupLib && typeof geoipLookupLib.lookup === 'function') {
+    try {
+      const geo = geoipLookupLib.lookup(ip);
+      if (geo && geo.country) {
+        countryCode = String(geo.country).trim().toUpperCase();
+      }
+    } catch (err) {
+      console.warn('geoip-lite lookup error:', err.message);
+    }
+  }
+
+  // 4. Fallback HTTP lookup only if offline DB had no match (e.g., brand-new IP block)
+  if (!countryCode) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.success && d.country_code) {
+          countryCode = String(d.country_code).trim().toUpperCase();
+        }
+      }
+    } catch {}
+  }
+
+  if (!countryCode) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      const r = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (r.ok) {
+        const d = await r.json();
+        if (d && d.status === 'success' && d.countryCode) {
+          countryCode = String(d.countryCode).trim().toUpperCase();
+        }
+      }
+    } catch {}
+  }
+
+  if (countryCode) {
+    if (geoCountryCache.size >= 10000) {
+      geoCountryCache.clear();
+    }
+    geoCountryCache.set(ip, { countryCode, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+  }
+
+  return countryCode;
+}
+
+async function checkFormGeoAccess(req, formSlug) {
+  const key = String(formSlug || '').trim().toLowerCase();
+  const restriction = GEO_RESTRICTED_FORMS[key];
+  if (!restriction) {
+    return { allowed: true, restricted: false, bypassedByAdmin: false };
+  }
+
+  // Logged-in admins always bypass geo-restriction
+  const auth = await getAuthenticatedUser(req);
+  if (auth && (auth.role === 'admin' || auth.role === 'superadmin')) {
+    return {
+      allowed: true,
+      restricted: true,
+      bypassedByAdmin: true,
+      allowedCountry: restriction.countryName
+    };
+  }
+
+  const countryCode = await resolveClientCountryCode(req);
+  if (countryCode === restriction.countryCode) {
+    return {
+      allowed: true,
+      restricted: true,
+      bypassedByAdmin: false,
+      countryCode
+    };
+  }
+
+  return {
+    allowed: false,
+    restricted: true,
+    bypassedByAdmin: false,
+    message: restriction.message,
+    allowedCountry: restriction.countryName,
+    allowedCountryCode: restriction.countryCode,
+    detectedCountryCode: countryCode || null
+  };
+}
+
 const vapidPublicKey = 'BJBaNfrwFP_ZX_Awp6_rgOoWJt42KKagStsZfInoih_gZyK7dDDogJA_2cm0JCNDY0erJ7g7_WRr8Xe3m_wZjls';
 const vapidPrivateKey = 'aKHYYiUWorSmhB8bGJc8lTlBDeP-1bgOd1QHU-MMzxo';
 webpush.setVapidDetails('mailto:hello@joshuagen.org', vapidPublicKey, vapidPrivateKey);
@@ -78,7 +232,34 @@ const TESTIMONIES_FILE = path.join(DATA_DIR, 'testimonies.json');
 const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
 const RADIO_SESSIONS_FILE = path.join(DATA_DIR, 'radio_sessions.json');
 const RADIO_COMMENTS_FILE = path.join(DATA_DIR, 'radio_comments.json');
+const PRAYER_WATCH_FILE = path.join(DATA_DIR, 'prayer_watch.json');
 const DEFAULTS_FILE = path.resolve(__dirname, 'default_data.json');
+
+const DEFAULT_PRAYER_WATCH_CONFIG = {
+  title: "Joshua's Generation 24/7 Prayer Watch",
+  subtitle: "Join believers around the world in unbroken, round-the-clock intercession. Follow the 3 simple steps below to get started.",
+  videoUrl: "",
+  videoPosterUrl: "",
+  videoTitle: "Step 1: Watch This Tutorial Video First (Very Important!)",
+  videoDescription: "Please watch this short video before clicking any link below. It explains clearly how the 24/7 Prayer Watch works, how to join the main Telegram group, and how to pick the exact WhatsApp Watch group for your prayer time.",
+  telegramUrl: "https://t.me/+sB23ERSL0dM2OTk0",
+  telegramTitle: "Main 24/7 Prayer Watch Telegram Group",
+  telegramDescription: "All prayer intercessors across every watch must join our main Telegram group for general updates, prayer points, audio sessions, and coordination.",
+  watches: [
+    { id: "watch_1", name: "Prayer Watch 1", timeSlot: "12:00 AM – 2:00 AM (WAT)", startHourWat: 0, whatsappUrl: "https://chat.whatsapp.com/CHWBg3bT5kX1WWoCBAterV" },
+    { id: "watch_2", name: "Prayer Watch 2", timeSlot: "2:00 AM – 4:00 AM (WAT)", startHourWat: 2, whatsappUrl: "https://chat.whatsapp.com/FvhgdjDeSYX8kYLDr1RuhN?mode=gi_t" },
+    { id: "watch_3", name: "Prayer Watch 3", timeSlot: "4:00 AM – 6:00 AM (WAT)", startHourWat: 4, whatsappUrl: "https://chat.whatsapp.com/K9PuepJPDj9Hw0SzuQZ5Dv?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_4", name: "Prayer Watch 4", timeSlot: "6:00 AM – 8:00 AM (WAT)", startHourWat: 6, whatsappUrl: "https://chat.whatsapp.com/D26Bf6Kl4NX5OTjG6XCDzS?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_5", name: "Prayer Watch 5", timeSlot: "8:00 AM – 10:00 AM (WAT)", startHourWat: 8, whatsappUrl: "https://chat.whatsapp.com/KyMgSIfW46y2N6gPCM0qBl?s=sh&p=i&mlu=0&ilr=0&amv=2" },
+    { id: "watch_6", name: "Prayer Watch 6", timeSlot: "10:00 AM – 12:00 PM (WAT)", startHourWat: 10, whatsappUrl: "https://chat.whatsapp.com/KiX1Xu0k9xOFLJZf1nBYGl?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_7", name: "Prayer Watch 7", timeSlot: "12:00 PM – 2:00 PM (WAT)", startHourWat: 12, whatsappUrl: "https://chat.whatsapp.com/FoyRX9V6FqW5EjvppZbw4J?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_8", name: "Prayer Watch 8", timeSlot: "2:00 PM – 4:00 PM (WAT)", startHourWat: 14, whatsappUrl: "https://chat.whatsapp.com/DBAuFjn3cVP4Zx05qx8FEa?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_9", name: "Prayer Watch 9", timeSlot: "4:00 PM – 6:00 PM (WAT)", startHourWat: 16, whatsappUrl: "https://chat.whatsapp.com/DtBXZcqSKAt32YX16Q3Gao?s=cl&p=a&mlu=0&amv=3" },
+    { id: "watch_10", name: "Prayer Watch 10", timeSlot: "6:00 PM – 8:00 PM (WAT)", startHourWat: 18, whatsappUrl: "https://chat.whatsapp.com/Gq4D7x2FCH96DTjkirkx1x" },
+    { id: "watch_11", name: "Prayer Watch 11", timeSlot: "8:00 PM – 10:00 PM (WAT)", startHourWat: 20, whatsappUrl: "https://chat.whatsapp.com/CS1anVAkPH77az4CPKCx4w?s=cl&p=a&ilr=1&amv=3" },
+    { id: "watch_12", name: "Prayer Watch 12", timeSlot: "10:00 PM – 12:00 AM (WAT)", startHourWat: 22, whatsappUrl: "https://chat.whatsapp.com/GdjjvLo7VEd1Znh2ieySPm?s=cl&p=a&mlu=0&amv=3" }
+  ]
+};
 
 // In-memory sessions store
 const sessions = new Map(); // token -> { username, expiresAt }
@@ -768,6 +949,10 @@ function initLocalData() {
     fs.writeFileSync(RADIO_COMMENTS_FILE, JSON.stringify([], null, 2), 'utf-8');
     console.log('Initialized local radio comments database.');
   }
+  if (!fs.existsSync(PRAYER_WATCH_FILE)) {
+    fs.writeFileSync(PRAYER_WATCH_FILE, JSON.stringify(DEFAULT_PRAYER_WATCH_CONFIG, null, 2), 'utf-8');
+    console.log('Initialized local prayer watch config.');
+  }
 }
 
 // --- Email History Helper ---
@@ -1272,6 +1457,26 @@ async function initDb() {
       `);
 
       await pool.query(`
+        CREATE TABLE IF NOT EXISTS prayer_watch_config (
+          id INT PRIMARY KEY DEFAULT 1,
+          config JSONB NOT NULL,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      try {
+        const pwCheck = await pool.query('SELECT 1 FROM prayer_watch_config WHERE id = 1');
+        if (pwCheck.rowCount === 0) {
+          await pool.query(
+            'INSERT INTO prayer_watch_config (id, config) VALUES (1, $1::jsonb)',
+            [JSON.stringify(DEFAULT_PRAYER_WATCH_CONFIG)]
+          );
+          console.log('Seeded prayer_watch_config table.');
+        }
+      } catch (pwErr) {
+        console.warn('Failed to seed prayer_watch_config:', pwErr.message);
+      }
+
+      await pool.query(`
         CREATE TABLE IF NOT EXISTS redirect_links (
           id SERIAL PRIMARY KEY,
           slug VARCHAR(255) UNIQUE NOT NULL,
@@ -1607,7 +1812,8 @@ const server = http.createServer(async (req, res) => {
       'contact', 'privacy-policy', 'terms', 'cookie-policy', 'createimage',
       'getupdates', 'southafricaupdates', 'sondaughter', 'thank-you', 'podcast', 'counter',
       '247prayers', 'prayer', 'prayer-room', '247prayer',
-      'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'
+      'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone',
+      'prayer-watch', '247-prayer-watch', 'prayerwatch'
     ];
 
     if (rawSlug && !reservedSlugs.includes(rawSlug.toLowerCase()) && !rawSlug.includes('.')) {
@@ -1648,6 +1854,7 @@ const server = http.createServer(async (req, res) => {
     pathname === '/247prayers' || pathname === '/247prayers/' || pathname === '/prayer' || pathname === '/prayer-room' ||
     pathname === '/live-radio' || pathname === '/live-radio/' || pathname === '/radio' || pathname === '/radio/' ||
     pathname === '/prayer-time' || pathname === '/prayer-time/' || pathname === '/time-converter' || pathname === '/time-converter/' || pathname === '/midnight-prayer-time' || pathname === '/midnight-prayer-time/' || pathname === '/timezone' || pathname === '/timezone/' ||
+    pathname === '/prayer-watch' || pathname === '/prayer-watch/' || pathname === '/247-prayer-watch' || pathname === '/247-prayer-watch/' || pathname === '/prayerwatch' || pathname === '/prayerwatch/' ||
     pathname === '/sermons' || pathname === '/sermons/' || pathname === '/sermon' || pathname === '/sermon/' || pathname.startsWith('/sermon/') ||
     pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/') ||
     pathname === '/books' || pathname === '/books/' || pathname.startsWith('/books/') ||
@@ -1699,6 +1906,14 @@ const server = http.createServer(async (req, res) => {
       ) {
         title = "3:00 AM WAT Global Midnight Prayer Time Converter - Joshua's Generation";
         description = "Find the exact time 3:00 AM WAT Global Midnight Prayer begins in your country so you can set your alarm accurately.";
+        imageUrl = "https://joshuasgeneration.com/favicon.png";
+      } else if (
+        targetPath === '/prayer-watch' || targetPath === '/prayer-watch/' ||
+        targetPath === '/247-prayer-watch' || targetPath === '/247-prayer-watch/' ||
+        targetPath === '/prayerwatch' || targetPath === '/prayerwatch/'
+      ) {
+        title = "Joshua's Generation 24/7 Prayer Watch - How to Join";
+        description = "Watch the step-by-step tutorial video, join our main Telegram group, and choose your 2-hour Prayer Watch WhatsApp group to intercede with believers worldwide.";
         imageUrl = "https://joshuasgeneration.com/favicon.png";
       } else if (targetPath.startsWith('/sermon/')) {
         const id = targetPath.split('/').pop();
@@ -4207,6 +4422,64 @@ Joshua's Generation`;
     return;
   }
 
+  // GET Prayer Watch Config (Public)
+  if (pathname === '/api/prayer-watch' && method === 'GET') {
+    try {
+      if (pool) {
+        const result = await pool.query('SELECT config FROM prayer_watch_config WHERE id = 1');
+        if (result.rowCount > 0 && result.rows[0].config) {
+          const cfg = typeof result.rows[0].config === 'string'
+            ? JSON.parse(result.rows[0].config)
+            : result.rows[0].config;
+          sendJson(res, 200, { ...DEFAULT_PRAYER_WATCH_CONFIG, ...cfg });
+          return;
+        }
+      } else if (fs.existsSync(PRAYER_WATCH_FILE)) {
+        const data = JSON.parse(fs.readFileSync(PRAYER_WATCH_FILE, 'utf-8'));
+        sendJson(res, 200, { ...DEFAULT_PRAYER_WATCH_CONFIG, ...data });
+        return;
+      }
+      sendJson(res, 200, DEFAULT_PRAYER_WATCH_CONFIG);
+    } catch (e) {
+      console.error('Failed to retrieve prayer watch config:', e);
+      sendJson(res, 200, DEFAULT_PRAYER_WATCH_CONFIG);
+    }
+    return;
+  }
+
+  // POST Prayer Watch Config (Admin Only)
+  if (pathname === '/api/prayer-watch' && method === 'POST') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const body = await getJsonBody(req);
+      const merged = {
+        ...DEFAULT_PRAYER_WATCH_CONFIG,
+        ...body,
+        watches: Array.isArray(body.watches) ? body.watches : DEFAULT_PRAYER_WATCH_CONFIG.watches,
+      };
+      if (pool) {
+        await pool.query(
+          `INSERT INTO prayer_watch_config (id, config, updated_at)
+           VALUES (1, $1::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET config = EXCLUDED.config, updated_at = NOW()`,
+          [JSON.stringify(merged)]
+        );
+      }
+      try {
+        fs.writeFileSync(PRAYER_WATCH_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+      } catch (fsErr) {}
+      sendJson(res, 200, { success: true, config: merged });
+    } catch (e) {
+      console.error('Failed to save prayer watch config:', e);
+      sendJson(res, 500, { error: 'Failed to save prayer watch config' });
+    }
+    return;
+  }
+
   // GET Radio Broadcast Sessions (Archive & Current)
   if (pathname === '/api/radio/sessions' && method === 'GET') {
     try {
@@ -5897,6 +6170,17 @@ Joshua's Generation`;
       }
       const form = formRes.rows[0];
 
+      const geoAccess = await checkFormGeoAccess(req, form.slug);
+      if (!geoAccess.allowed) {
+        sendJson(res, 403, {
+          error: geoAccess.message,
+          code: 'GEO_RESTRICTED',
+          allowedCountry: geoAccess.allowedCountry,
+          allowedCountryCode: geoAccess.allowedCountryCode
+        });
+        return;
+      }
+
       if (form.is_active === false) {
         sendJson(res, 403, { error: 'This form has been closed and is no longer accepting responses.' });
         return;
@@ -5984,7 +6268,22 @@ Joshua's Generation`;
           sendJson(res, 404, { error: 'Form not found' });
           return;
         }
-        sendJson(res, 200, { form: rows[0] });
+        const form = rows[0];
+        const geoAccess = await checkFormGeoAccess(req, form.slug);
+        if (!geoAccess.allowed) {
+          sendJson(res, 403, {
+            error: geoAccess.message,
+            code: 'GEO_RESTRICTED',
+            allowedCountry: geoAccess.allowedCountry,
+            allowedCountryCode: geoAccess.allowedCountryCode
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          form,
+          geoBypassedByAdmin: !!geoAccess.bypassedByAdmin,
+          geoAllowedCountry: geoAccess.allowedCountry || null
+        });
       } else {
         sendJson(res, 404, { error: 'Form not found' });
       }

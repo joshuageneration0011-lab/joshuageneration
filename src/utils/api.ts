@@ -1,4 +1,4 @@
-import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission, RadioSession, RadioComment } from '../types';
+import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission, RadioSession, RadioComment, PrayerWatchConfig } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
   ? import.meta.env.VITE_API_BASE_URL
@@ -339,6 +339,24 @@ export const api = {
 
   getRadioStreamUrl(): string {
     return `${API_BASE_URL}/api/radio/stream`;
+  },
+
+  // 24/7 Prayer Watch Config
+  async getPrayerWatchConfig(): Promise<PrayerWatchConfig> {
+    const res = await fetch(`${API_BASE_URL}/api/prayer-watch`);
+    if (!res.ok) throw new Error('Failed to fetch prayer watch settings');
+    return res.json();
+  },
+
+  async savePrayerWatchConfig(config: PrayerWatchConfig): Promise<PrayerWatchConfig> {
+    const res = await fetch(`${API_BASE_URL}/api/prayer-watch`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(config),
+    });
+    await handleResponse(res, 'Failed to save prayer watch settings');
+    const data = await res.json();
+    return data.config || config;
   },
 
   uploadFile(file: File, onProgress?: (pct: number) => void): Promise<string> {
@@ -902,9 +920,30 @@ export const api = {
   },
 
   async getForm(slugOrId: string): Promise<CustomForm> {
-    const res = await fetch(`${API_BASE_URL}/api/forms/${slugOrId}`);
-    if (!res.ok) throw new Error('Form not found');
+    const token = localStorage.getItem('jg_admin_token');
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const res = await fetch(`${API_BASE_URL}/api/forms/${slugOrId}`, { headers });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      if (res.status === 403 && errData.code === 'GEO_RESTRICTED') {
+        const geoErr: any = new Error(errData.error || 'This link is only available for South Africans.');
+        geoErr.code = 'GEO_RESTRICTED';
+        geoErr.allowedCountry = errData.allowedCountry || 'South Africa';
+        throw geoErr;
+      }
+      throw new Error(errData.error || 'Form not found');
+    }
     const data = await res.json();
+    if (data.geoBypassedByAdmin && data.form) {
+      return {
+        ...data.form,
+        _geoBypassedByAdmin: true,
+        _geoAllowedCountry: data.geoAllowedCountry || 'South Africa',
+      };
+    }
     return data.form;
   },
 
@@ -939,9 +978,14 @@ export const api = {
     redirectUrl: string;
     successMessage: string;
   }> {
+    const token = localStorage.getItem('jg_admin_token');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
     const res = await fetch(`${API_BASE_URL}/api/forms/${formId}/submit`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ answers }),
     });
     if (!res.ok) {

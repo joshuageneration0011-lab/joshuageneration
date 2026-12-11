@@ -218,4 +218,26 @@ export interface RadioComment {
   created_at: string;
 }
 
+export interface PrayerWatchItem {
+  id: string;
+  name: string;
+  timeSlot: string;
+  startHourWat?: number; // 0..22 for local time helper
+  whatsappUrl: string;
+}
+
+export interface PrayerWatchConfig {
+  title: string;
+  subtitle: string;
+  videoUrl: string;
+  videoPosterUrl?: string;
+  videoTitle: string;
+  videoDescription: string;
+  telegramUrl: string;
+  telegramTitle: string;
+  telegramDescription: string;
+  watches: PrayerWatchItem[];
+}
+
+
 

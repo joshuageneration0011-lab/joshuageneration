@@ -45,6 +45,7 @@ const CounterPage = lazy(() => import('@/components/CounterPage'));
 const PrayerRoomPage = lazy(() => import('@/components/PrayerRoomPage'));
 const LiveRadioPage = lazy(() => import('@/components/LiveRadioPage'));
 const PrayerTimePage = lazy(() => import('@/components/PrayerTimePage'));
+const PrayerWatchPage = lazy(() => import('@/components/PrayerWatchPage'));
 import type { Sermon, Book, BlogPost, Event } from '@/types';
 
 const PageLoader = () => (
@@ -92,8 +93,11 @@ const getPageFromPath = (): Page => {
   if (rawPath === 'prayer-time' || rawPath === 'time-converter' || rawPath === 'midnight-prayer-time' || rawPath === 'timezone') {
     return 'prayer-time';
   }
+  if (rawPath === 'prayer-watch' || rawPath === '247-prayer-watch' || rawPath === 'prayerwatch') {
+    return 'prayer-watch';
+  }
 
-  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'];
+  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch'];
   if (validPages.includes(rawPath)) {
     return rawPath;
   }
@@ -159,7 +163,7 @@ export default function App() {
     const rawPath = window.location.pathname.replace(/^\//, '').replace(/\/$/, '').trim();
     if (!rawPath) return;
 
-    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone'];
+    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch'];
     
     const isStandardPage = validPages.includes(rawPath.toLowerCase()) || 
       rawPath.startsWith('blog/') || 
@@ -1132,6 +1136,25 @@ export default function App() {
             <CustomFormPage slug={slug} onNavigateHome={() => navigate('home')} />
           </Suspense>
         </main>
+        <Footer onNavigate={navigate} />
+      </div>
+    );
+  }
+
+  if (currentPage === 'prayer-watch' || currentPage === '247-prayer-watch' || currentPage === 'prayerwatch') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Navbar
+          onNavigate={navigate}
+          onAdminClick={handleAdminClick}
+          currentPage={currentPage}
+        />
+        <Suspense fallback={<PageLoader />}>
+          <PrayerWatchPage
+            onBack={() => navigate('home')}
+            onOpenTimeConverter={() => navigate('prayer-time')}
+          />
+        </Suspense>
         <Footer onNavigate={navigate} />
       </div>
     );
