@@ -24,7 +24,25 @@ const GEO_RESTRICTED_FORMS = {
 };
 
 const geoCountryCache = new Map();
+const geoInFlightLookups = new Map();
 const GEO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const GEO_FALLBACK_CACHE_TTL_MS = 60 * 1000;
+
+function normalizeCountryCode(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(c) && c !== 'XX' && c !== 'T1') {
+    return c;
+  }
+  return null;
+}
+
+function cacheGeoCountry(ip, countryCode, ttlMs = GEO_CACHE_TTL_MS) {
+  if (!ip || !countryCode) return;
+  if (geoCountryCache.size >= 20000) {
+    geoCountryCache.clear();
+  }
+  geoCountryCache.set(ip, { countryCode, expiresAt: Date.now() + ttlMs });
+}
 
 function getClientIp(req) {
   const cfIp = req.headers['cf-connecting-ip'];
@@ -49,10 +67,25 @@ function isPrivateOrLocalIp(ip) {
   return false;
 }
 
-async function resolveClientCountryCode(req) {
+async function fetchCountryFromProvider(url, extractCode, timeoutMs = 2500) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: controller.signal });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return normalizeCountryCode(extractCode(d));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function resolveClientCountryCode(req, preferredCountryCode = null) {
   // 1. Trust Cloudflare header if present
-  const cfCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
-  if (cfCountry && cfCountry.length === 2 && cfCountry !== 'XX' && cfCountry !== 'T1') {
+  const cfCountry = normalizeCountryCode(req.headers['cf-ipcountry']);
+  if (cfCountry) {
     return cfCountry;
   }
 
@@ -61,65 +94,105 @@ async function resolveClientCountryCode(req) {
     return null;
   }
 
+  const target = normalizeCountryCode(preferredCountryCode);
+
   // 2. Check in-memory cache
   const cached = geoCountryCache.get(ip);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.countryCode;
   }
 
-  let countryCode = null;
-
   // 3. Instant offline lookup via geoip-lite (zero rate limits)
+  let offlineCode = null;
   if (geoipLookupLib && typeof geoipLookupLib.lookup === 'function') {
     try {
       const geo = geoipLookupLib.lookup(ip);
       if (geo && geo.country) {
-        countryCode = String(geo.country).trim().toUpperCase();
+        offlineCode = normalizeCountryCode(geo.country);
       }
     } catch (err) {
       console.warn('geoip-lite lookup error:', err.message);
     }
   }
 
-  // 4. Fallback HTTP lookup only if offline DB had no match (e.g., brand-new IP block)
-  if (!countryCode) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const r = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (r.ok) {
-        const d = await r.json();
-        if (d && d.success && d.country_code) {
-          countryCode = String(d.country_code).trim().toUpperCase();
-        }
-      }
-    } catch {}
+  // Fast path: if offline DB already confirms the target country (e.g. ZA), accept immediately
+  if (target && offlineCode === target) {
+    cacheGeoCountry(ip, offlineCode, GEO_CACHE_TTL_MS);
+    return offlineCode;
   }
 
-  if (!countryCode) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const r = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode`, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (r.ok) {
-        const d = await r.json();
-        if (d && d.status === 'success' && d.countryCode) {
-          countryCode = String(d.countryCode).trim().toUpperCase();
-        }
-      }
-    } catch {}
+  // 4. Deduplicate concurrent live lookups for the same IP
+  const inFlightKey = `${ip}|${target || ''}`;
+  if (geoInFlightLookups.has(inFlightKey)) {
+    return geoInFlightLookups.get(inFlightKey);
   }
 
-  if (countryCode) {
-    if (geoCountryCache.size >= 10000) {
-      geoCountryCache.clear();
+  const lookupPromise = (async () => {
+    try {
+      // Verify against up-to-date live GeoIP providers (catches stale/reallocated SA IP blocks)
+      const [geoJsCode, ipApiCode] = await Promise.all([
+        fetchCountryFromProvider(
+          `https://get.geojs.io/v1/ip/country/${encodeURIComponent(ip)}.json`,
+          (d) => d && d.country
+        ),
+        fetchCountryFromProvider(
+          `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode`,
+          (d) => d && d.status === 'success' && d.countryCode
+        )
+      ]);
+
+      const liveCodes = [geoJsCode, ipApiCode].filter(Boolean);
+      let ipwhoCode = null;
+      let countryIsCode = null;
+
+      if (target && liveCodes.includes(target)) {
+        cacheGeoCountry(ip, target, GEO_CACHE_TTL_MS);
+        console.log(`[GeoCheck] ip=${ip} offline=${offlineCode} geojs=${geoJsCode} ipapi=${ipApiCode} resolved=${target}`);
+        return target;
+      }
+
+      // If fewer than 2 primary live providers responded (timeout/rate-limit), try backup providers
+      if (liveCodes.length < 2) {
+        [ipwhoCode, countryIsCode] = await Promise.all([
+          fetchCountryFromProvider(
+            `https://ipwho.is/${encodeURIComponent(ip)}`,
+            (d) => d && d.success && d.country_code
+          ),
+          fetchCountryFromProvider(
+            `https://api.country.is/${encodeURIComponent(ip)}`,
+            (d) => d && d.country
+          )
+        ]);
+        if (ipwhoCode) liveCodes.push(ipwhoCode);
+        if (countryIsCode) liveCodes.push(countryIsCode);
+
+        if (target && liveCodes.includes(target)) {
+          cacheGeoCountry(ip, target, GEO_CACHE_TTL_MS);
+          console.log(`[GeoCheck] ip=${ip} offline=${offlineCode} geojs=${geoJsCode} ipapi=${ipApiCode} ipwho=${ipwhoCode} countryIs=${countryIsCode} resolved=${target}`);
+          return target;
+        }
+      }
+
+      if (liveCodes.length > 0) {
+        const resolved = liveCodes[0];
+        cacheGeoCountry(ip, resolved, GEO_CACHE_TTL_MS);
+        console.log(`[GeoCheck] ip=${ip} offline=${offlineCode} geojs=${geoJsCode} ipapi=${ipApiCode} ipwho=${ipwhoCode} countryIs=${countryIsCode} resolved=${resolved}`);
+        return resolved;
+      }
+
+      // Last resort: use offline DB result briefly if all live APIs were unreachable
+      if (offlineCode) {
+        cacheGeoCountry(ip, offlineCode, GEO_FALLBACK_CACHE_TTL_MS);
+      }
+      console.log(`[GeoCheck] ip=${ip} offline=${offlineCode} live=unavailable resolved=${offlineCode}`);
+      return offlineCode;
+    } finally {
+      geoInFlightLookups.delete(inFlightKey);
     }
-    geoCountryCache.set(ip, { countryCode, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
-  }
+  })();
 
-  return countryCode;
+  geoInFlightLookups.set(inFlightKey, lookupPromise);
+  return lookupPromise;
 }
 
 async function checkFormGeoAccess(req, formSlug) {
@@ -140,7 +213,7 @@ async function checkFormGeoAccess(req, formSlug) {
     };
   }
 
-  const countryCode = await resolveClientCountryCode(req);
+  const countryCode = await resolveClientCountryCode(req, restriction.countryCode);
   if (countryCode === restriction.countryCode) {
     return {
       allowed: true,
