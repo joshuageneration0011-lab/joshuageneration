@@ -349,6 +349,9 @@ export interface ApostlePartnerPublicConfig {
 export interface ApostlePartnerAdminConfig extends ApostlePartnerPublicConfig {
   flutterwaveAccount?: 'prophetic' | 'mission';
   flutterwaveWebhookHash?: string;
+  birthdayEmailEnabled?: boolean;
+  birthdayEmailSubject?: string;
+  birthdayEmailBody?: string;
 }
 
 export interface ApostlePartnerPayment {

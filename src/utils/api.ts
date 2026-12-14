@@ -1308,6 +1308,15 @@ export const api = {
     });
     await handleResponse(res, 'Failed to send partner email');
     return res.json();
+  },
+
+  async sendApostlePartnerBirthday(partnerId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/partners/${partnerId}/send-birthday`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to send birthday email');
+    return res.json();
   }
 };
 

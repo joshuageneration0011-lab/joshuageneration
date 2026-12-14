@@ -165,7 +165,8 @@ export default function PartnerWithApostlePage({ onBack }: PartnerWithApostlePag
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [country, setCountry] = useState('');
-  const [birthday, setBirthday] = useState('');
+  const [birthdayMonth, setBirthdayMonth] = useState('');
+  const [birthdayDay, setBirthdayDay] = useState('');
   const [prayerRequest, setPrayerRequest] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -318,12 +319,13 @@ export default function PartnerWithApostlePage({ onBack }: PartnerWithApostlePag
 
     setSubmitting(true);
     try {
+      const formattedBirthday = birthdayDay && birthdayMonth ? `${birthdayDay} ${birthdayMonth}` : '';
       const res = await api.initiateApostlePartnerFlutterwave({
         fullName: fullName.trim(),
         phone: phone.trim(),
         email: email.trim(),
         country: country.trim(),
-        birthday: birthday.trim(),
+        birthday: formattedBirthday,
         frequency,
         tierId: 'freewill',
         tierName: partnerLabel,
@@ -867,20 +869,33 @@ export default function PartnerWithApostlePage({ onBack }: PartnerWithApostlePag
                 </div>
               </div>
 
-              {/* Optional Birthday */}
+              {/* Optional Birthday (Clean Month + Day dropdowns for Automatic Birthday Prayers!) */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-gray-900">
-                  Your Birthday — Day &amp; Month (Optional)
+                <label className="block text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                  <Cake className="w-4 h-4 text-amber-600" />
+                  Your Birthday — Month &amp; Day (Optional, for Apostle Joshua's Birthday Prayer Email)
                 </label>
-                <div className="relative">
-                  <Cake className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={birthday}
-                    onChange={(e) => setBirthday(e.target.value)}
-                    placeholder="e.g. 14 May"
-                    className="w-full pl-11 pr-4 py-3.5 rounded-xl bg-gray-50 border-2 border-gray-200 text-sm text-gray-900 focus:outline-none focus:bg-white focus:border-[#0b1329]"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={birthdayMonth}
+                    onChange={(e) => setBirthdayMonth(e.target.value)}
+                    className="w-full px-4 py-3.5 rounded-xl bg-gray-50 border-2 border-gray-200 text-sm font-semibold text-gray-900 focus:outline-none focus:bg-white focus:border-[#0b1329]"
+                  >
+                    <option value="">-- Select Month --</option>
+                    {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map(m => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={birthdayDay}
+                    onChange={(e) => setBirthdayDay(e.target.value)}
+                    className="w-full px-4 py-3.5 rounded-xl bg-gray-50 border-2 border-gray-200 text-sm font-semibold text-gray-900 focus:outline-none focus:bg-white focus:border-[#0b1329]"
+                  >
+                    <option value="">-- Select Day --</option>
+                    {Array.from({ length: 31 }, (_, i) => String(i + 1)).map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

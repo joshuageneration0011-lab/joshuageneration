@@ -309,6 +309,24 @@ const PRAYER_WATCH_FILE = path.join(DATA_DIR, 'prayer_watch.json');
 const SD_ONBOARDING_CONFIG_FILE = path.join(DATA_DIR, 'sd_onboarding_config.json');
 const DEFAULTS_FILE = path.resolve(__dirname, 'default_data.json');
 
+const DEFAULT_PARTNER_BIRTHDAY_SUBJECT = "Happy Birthday, Beloved Partner! — Apostle Joshua Iyemifokhae";
+const DEFAULT_PARTNER_BIRTHDAY_MESSAGE = `Happy Birthday, Beloved Partner!
+
+On this special day, I celebrate you and thank God for the gift of your life.
+
+I decree and declare that your new age ushers you into greater dimensions of favour, supernatural increase and divine advancement. May the Lord crown your year with His goodness and cause your paths to overflow with abundance, in Jesus’ name. (Psalm 65:11)
+
+May you enjoy divine health, longevity, peace and prosperity. May your deepest heart desires become testimonies, and may your latter days be greater than your former, in Jesus’ name. (Psalm 91:16, Job 42:12)
+
+Thank you for your love, honour and partnership. You are deeply loved, valued and appreciated.
+
+**Happy Birthday! Your best days are ahead of you.**
+
+God has taken sides with you!
+
+With love and prayers,
+**Apostle Joshua Iyemifokhae**`;
+
 const DEFAULT_APOSTLE_PARTNER_CONFIG = {
   title: "APOSTLE JOSHUA’S PARTNERSHIP COMMUNITY",
   tagline: "A community built on honour, fellowship and spiritual growth.",
@@ -318,6 +336,9 @@ const DEFAULT_APOSTLE_PARTNER_CONFIG = {
   paymentGateway: "flutterwave",
   flutterwaveAccount: "prophetic", // 'prophetic' (Apostle Joshua personal) | 'mission'
   flutterwaveWebhookHash: "",
+  birthdayEmailEnabled: true,
+  birthdayEmailSubject: DEFAULT_PARTNER_BIRTHDAY_SUBJECT,
+  birthdayEmailBody: DEFAULT_PARTNER_BIRTHDAY_MESSAGE,
   whatsappDirectUrl: "https://wa.link/uo7ory",
   whatsappButtonLabel: "Message Apostle Joshua on WhatsApp",
   whatsappPromptText: "Hi Apostle Joshua, I just signed up to be a partner!",
@@ -528,6 +549,138 @@ function buildPartnerRenewalThankYouHtml(fullName, amountLabel, streakText) {
       </div>
     </div>
   `;
+}
+
+function parseBirthdayDayMonth(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return null;
+
+  const months = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12
+  };
+
+  // Match "14 May", "14th May", "May 14", "May 14th"
+  const m1 = str.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s,/-]+([a-zA-Z]+)(?:[\s,/-]+\d{2,4})?$/i);
+  if (m1) {
+    const day = parseInt(m1[1], 10);
+    const mon = months[m1[2].toLowerCase()];
+    if (mon && day >= 1 && day <= 31) return { day, month: mon };
+  }
+  const m2 = str.match(/^([a-zA-Z]+)[\s,/-]+(\d{1,2})(?:st|nd|rd|th)?(?:[\s,/-]+\d{2,4})?$/i);
+  if (m2) {
+    const mon = months[m2[1].toLowerCase()];
+    const day = parseInt(m2[2], 10);
+    if (mon && day >= 1 && day <= 31) return { day, month: mon };
+  }
+  // ISO YYYY-MM-DD
+  const m3 = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (m3) {
+    const mon = parseInt(m3[2], 10);
+    const day = parseInt(m3[3], 10);
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) return { day, month: mon };
+  }
+  // DD/MM or DD-MM
+  const m4 = str.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/]\d{2,4})?$/);
+  if (m4) {
+    const a = parseInt(m4[1], 10);
+    const b = parseInt(m4[2], 10);
+    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) return { day: a, month: b };
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) return { day: b, month: a };
+  }
+  return null;
+}
+
+function buildPartnerBirthdayEmailHtml(fullName, rawMessage) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved Partner');
+  const text = String(rawMessage || DEFAULT_PARTNER_BIRTHDAY_MESSAGE).trim();
+  const paragraphsHtml = text
+    .split(/\n\s*\n/)
+    .map(para => {
+      const escaped = escapeHtmlBasic(para.trim())
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br/>');
+      return `<p style="margin: 0 0 16px 0;">${escaped}</p>`;
+    })
+    .join('');
+
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: linear-gradient(135deg, #0b1329, #1e3a8a); padding: 30px 24px; text-align: center;">
+        <div style="font-size: 36px; margin-bottom: 6px;">🎂🎉</div>
+        <h1 style="color: #ffffff; margin: 0; font-size: 22px;">Happy Birthday, ${safeName}!</h1>
+        <p style="color: #fbbf24; margin: 8px 0 0 0; font-size: 13px; font-weight: bold;">Apostle Joshua’s Partnership Community • Joshua's Generation</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 15px; line-height: 1.75;">
+        <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 14px; padding: 22px 20px;">
+          ${paragraphsHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function runApostlePartnerBirthdayEmails() {
+  if (!pool) return;
+  try {
+    const cfg = await getApostlePartnerConfig();
+    if (cfg.birthdayEmailEnabled === false) return;
+
+    // Evaluate today's date in WAT (Africa/Lagos) so birthday wishes go out on the right calendar day
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      hour12: false
+    }).formatToParts(new Date());
+    const getPart = (type) => parseInt(parts.find(p => p.type === type)?.value || '0', 10);
+    const todayYear = getPart('year');
+    const todayMonth = getPart('month');
+    const todayDay = getPart('day');
+    const todayHour = getPart('hour');
+
+    // Send starting from 6:00 AM WAT
+    if (todayHour < 6) return;
+
+    const { rows } = await pool.query(
+      `SELECT id, full_name, email, birthday, COALESCE(last_birthday_sent_year, 0) AS last_year
+       FROM apostle_partners
+       WHERE birthday IS NOT NULL AND TRIM(birthday) <> ''
+         AND COALESCE(last_birthday_sent_year, 0) < $1`,
+      [todayYear]
+    );
+
+    for (const partner of rows) {
+      const parsed = parseBirthdayDayMonth(partner.birthday);
+      if (!parsed || parsed.month !== todayMonth || parsed.day !== todayDay) continue;
+
+      const subject = cfg.birthdayEmailSubject || DEFAULT_PARTNER_BIRTHDAY_SUBJECT;
+      const html = buildPartnerBirthdayEmailHtml(partner.full_name, cfg.birthdayEmailBody || DEFAULT_PARTNER_BIRTHDAY_MESSAGE);
+      const sent = await sendZeptoEmail(partner.email, partner.full_name, subject, html);
+      if (sent && sent.success) {
+        await pool.query(
+          'UPDATE apostle_partners SET last_birthday_sent_year = $1, updated_at = NOW() WHERE id = $2',
+          [todayYear, partner.id]
+        );
+        console.log(`[Partner Birthday] Sent birthday prayer email to ${partner.full_name} <${partner.email}>`);
+      }
+      await new Promise(r => setTimeout(r, 250));
+    }
+  } catch (err) {
+    console.warn('[Partner Birthday] Scheduler error:', err.message);
+  }
 }
 
 const FALLBACK_USD_RATES = {
@@ -2358,6 +2511,7 @@ async function initDb() {
       `);
       try {
         await pool.query("ALTER TABLE apostle_partners ADD COLUMN IF NOT EXISTS birthday VARCHAR(60) DEFAULT ''");
+        await pool.query("ALTER TABLE apostle_partners ADD COLUMN IF NOT EXISTS last_birthday_sent_year INT DEFAULT 0");
       } catch {}
 
       await pool.query(`
@@ -6562,6 +6716,9 @@ Joshua's Generation`;
         paymentGateway: 'flutterwave',
         flutterwaveAccount: body.flutterwaveAccount === 'mission' ? 'mission' : 'prophetic',
         flutterwaveWebhookHash: typeof body.flutterwaveWebhookHash === 'string' ? body.flutterwaveWebhookHash.trim() : (current.flutterwaveWebhookHash || ''),
+        birthdayEmailEnabled: typeof body.birthdayEmailEnabled === 'boolean' ? body.birthdayEmailEnabled : (current.birthdayEmailEnabled !== false),
+        birthdayEmailSubject: typeof body.birthdayEmailSubject === 'string' && body.birthdayEmailSubject.trim() ? body.birthdayEmailSubject.trim() : (current.birthdayEmailSubject || DEFAULT_PARTNER_BIRTHDAY_SUBJECT),
+        birthdayEmailBody: typeof body.birthdayEmailBody === 'string' && body.birthdayEmailBody.trim() ? body.birthdayEmailBody.trim() : (current.birthdayEmailBody || DEFAULT_PARTNER_BIRTHDAY_MESSAGE),
         whatsappDirectUrl: typeof body.whatsappDirectUrl === 'string' ? body.whatsappDirectUrl.trim() : current.whatsappDirectUrl,
         whatsappButtonLabel: typeof body.whatsappButtonLabel === 'string' ? body.whatsappButtonLabel.trim() : current.whatsappButtonLabel,
         whatsappPromptText: typeof body.whatsappPromptText === 'string' ? body.whatsappPromptText.trim() : current.whatsappPromptText,
@@ -6616,6 +6773,39 @@ Joshua's Generation`;
     } catch (e) {
       console.error('Partner manual payment error:', e);
       sendJson(res, 500, { error: 'Failed to record payment' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/admin/partners/:id/send-birthday (Admin Only — send birthday email on demand)
+  if (pathname.match(/^\/api\/partners-apostle\/admin\/partners\/([^\/]+)\/send-birthday$/) && method === 'POST') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const partnerId = pathname.split('/')[5];
+      const pRes = await pool.query('SELECT * FROM apostle_partners WHERE id = $1', [partnerId]);
+      if (pRes.rowCount === 0) {
+        sendJson(res, 404, { error: 'Partner not found' });
+        return;
+      }
+      const partner = pRes.rows[0];
+      const cfg = await getApostlePartnerConfig();
+      const subject = cfg.birthdayEmailSubject || DEFAULT_PARTNER_BIRTHDAY_SUBJECT;
+      const html = buildPartnerBirthdayEmailHtml(partner.full_name, cfg.birthdayEmailBody || DEFAULT_PARTNER_BIRTHDAY_MESSAGE);
+      const sent = await sendZeptoEmail(partner.email, partner.full_name, subject, html);
+      if (!sent || !sent.success) {
+        sendJson(res, 500, { error: sent?.error || 'Failed to send birthday email' });
+        return;
+      }
+      const currentYear = new Date().getFullYear();
+      await pool.query('UPDATE apostle_partners SET last_birthday_sent_year = $1, updated_at = NOW() WHERE id = $2', [currentYear, partner.id]);
+      sendJson(res, 200, { success: true, message: `Birthday prayer email sent to ${partner.full_name} (${partner.email})!` });
+    } catch (e) {
+      console.error('Partner send-birthday error:', e);
+      sendJson(res, 500, { error: 'Failed to send birthday email' });
     }
     return;
   }
@@ -10489,4 +10679,7 @@ server.listen(PORT, () => {
   // Gentle hourly background check for Sons & Daughters onboarding reminder emails (Day 3 & Day 7)
   setTimeout(() => runSdOnboardingReminders(), 60 * 1000);
   setInterval(() => runSdOnboardingReminders(), 60 * 60 * 1000);
+  // Gentle hourly background check for Partner Birthday prayer emails (Africa/Lagos)
+  setTimeout(() => runApostlePartnerBirthdayEmails(), 90 * 1000);
+  setInterval(() => runApostlePartnerBirthdayEmails(), 60 * 60 * 1000);
 });

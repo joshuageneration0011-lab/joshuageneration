@@ -166,6 +166,17 @@ export default function ApostlePartnersAdminTab() {
     }
   };
 
+  const handleSendBirthdayNow = async (p: ApostlePartnerRecord) => {
+    if (!window.confirm(`Send Apostle Joshua's Birthday Prayer email to ${p.fullName} (${p.email}) now?`)) return;
+    setStatusMsg(null);
+    try {
+      const res = await api.sendApostlePartnerBirthday(p.id);
+      setStatusMsg({ type: 'success', text: res.message || `Birthday email sent to ${p.fullName}!` });
+    } catch (err: any) {
+      setStatusMsg({ type: 'error', text: err.message || 'Failed to send birthday email.' });
+    }
+  };
+
   const handleSaveConfig = async () => {
     if (!config) return;
     setSaving(true);
@@ -488,6 +499,14 @@ export default function ApostlePartnersAdminTab() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleSendBirthdayNow(p)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold cursor-pointer border border-amber-200"
+                          title="Send Apostle Joshua's Birthday Prayer email now"
+                        >
+                          <Cake className="w-3.5 h-3.5" /> Birthday Email
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setExpandedId(isExp ? null : p.id)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer border-none"
                         >
@@ -712,6 +731,50 @@ export default function ApostlePartnersAdminTab() {
                   value={config.whatsappPromptText}
                   onChange={(e) => setConfig({ ...config, whatsappPromptText: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Automatic Birthday Prayer Email Configuration */}
+            <div className="space-y-4 pt-4 border-t border-gray-100">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h4 className="font-extrabold text-sm text-gray-900 flex items-center gap-2">
+                    <Cake className="w-4 h-4 text-amber-600" />
+                    Automatic Partner Birthday Prayer Email
+                  </h4>
+                  <p className="text-xs text-gray-500">
+                    Automatically emails every partner with a saved birthday at 6:00 AM WAT on their birthday (once per year).
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer bg-amber-50 px-3 py-2 rounded-xl border border-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={config.birthdayEmailEnabled !== false}
+                    onChange={(e) => setConfig({ ...config, birthdayEmailEnabled: e.target.checked })}
+                    className="w-4 h-4 rounded"
+                  />
+                  Auto-Send on Birthdays
+                </label>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-600">Birthday Email Subject</label>
+                <input
+                  type="text"
+                  value={config.birthdayEmailSubject || ''}
+                  onChange={(e) => setConfig({ ...config, birthdayEmailSubject: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-gray-600">Default Birthday Message (use **text** for bold)</label>
+                <textarea
+                  rows={10}
+                  value={config.birthdayEmailBody || ''}
+                  onChange={(e) => setConfig({ ...config, birthdayEmailBody: e.target.value })}
+                  className="w-full px-3.5 py-3 rounded-xl border border-gray-300 text-sm leading-relaxed"
                 />
               </div>
             </div>
