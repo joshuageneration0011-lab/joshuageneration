@@ -6421,6 +6421,7 @@ Joshua's Generation`;
       const tierId = String(meta.tier_id || body.tierId || '').trim();
       const tierName = String(meta.tier_name || body.tierName || 'Kingdom Partner').trim();
       const flwRef = String(tx.tx_ref || txRef || `flw_${tx.id}`).trim();
+      const altFlwRef = tx.id ? `flw_${tx.id}` : flwRef;
 
       // Upsert partner
       const newPid = `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -6437,16 +6438,24 @@ Joshua's Generation`;
       );
       const partner = pRes.rows[0];
 
-      // Deduplicated payment insert
-      const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-      const insertPay = await pool.query(
-        `INSERT INTO apostle_partner_payments
-         (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave', $7, $8, $9, NOW())
-         ON CONFLICT (selar_reference) DO NOTHING
-         RETURNING id`,
-        [payId, partner.id, email, amount, currency, partner.frequency || frequency, flwRef, `${partner.tier_name} (Flutterwave #${tx.id})`, tx.created_at ? new Date(tx.created_at) : new Date()]
+      // Deduplicated payment insert (matches both tx_ref and flw_<id> so redirect + webhook NEVER double-count!)
+      const alreadyPay = await pool.query(
+        'SELECT id FROM apostle_partner_payments WHERE selar_reference = $1 OR selar_reference = $2 LIMIT 1',
+        [flwRef, altFlwRef]
       );
+      let newlyRecorded = false;
+      if (alreadyPay.rowCount === 0) {
+        const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const insertPay = await pool.query(
+          `INSERT INTO apostle_partner_payments
+           (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave', $7, $8, $9, NOW())
+           ON CONFLICT (selar_reference) DO NOTHING
+           RETURNING id`,
+          [payId, partner.id, email, amount, currency, partner.frequency || frequency, flwRef, `${partner.tier_name} (Flutterwave #${tx.id})`, tx.created_at ? new Date(tx.created_at) : new Date()]
+        );
+        newlyRecorded = insertPay.rowCount > 0;
+      }
 
       const unifiedPartnerBenefits = [
         'Special monthly prophetic declarations.',
@@ -6456,8 +6465,8 @@ Joshua's Generation`;
       ];
       const tierBenefits = unifiedPartnerBenefits;
 
-      // Send Welcome Partner Email ONLY when newly recorded (prevents duplicate emails on page refresh!)
-      if (insertPay.rowCount > 0 && email) {
+      // Send Welcome Partner Email ONLY when newly recorded (prevents duplicate emails on page refresh or webhook replay!)
+      if (newlyRecorded && email) {
         const amountLabel = `${currency} ${amount.toLocaleString()}`;
         sendZeptoEmail(
           email,
@@ -6553,19 +6562,31 @@ Joshua's Generation`;
         partner = pRes.rows[0];
       }
 
-      const uniqueRef = `flw_${data.id || txRef}`;
-      const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-      const ins = await pool.query(
-        `INSERT INTO apostle_partner_payments
-         (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave_webhook', $7, $8, $9, NOW())
-         ON CONFLICT (selar_reference) DO NOTHING
-         RETURNING id`,
-        [payId, partner.id, email, amount, currency, partner.frequency || frequency, uniqueRef, `Auto-verified Flutterwave (${event || 'charge.completed'})`, data.created_at ? new Date(data.created_at) : new Date()]
+      const canonicalRef = String(data.tx_ref || (data.id ? `flw_${data.id}` : `flw_wh_${Date.now()}`)).trim();
+      const altRef = data.id ? `flw_${data.id}` : canonicalRef;
+
+      // Check if this exact Flutterwave transaction was already recorded via redirect verify-payment OR earlier webhook
+      const alreadyPay = await pool.query(
+        'SELECT id FROM apostle_partner_payments WHERE selar_reference = $1 OR selar_reference = $2 LIMIT 1',
+        [canonicalRef, altRef]
       );
 
+      let insertedNew = false;
+      if (alreadyPay.rowCount === 0) {
+        const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const ins = await pool.query(
+          `INSERT INTO apostle_partner_payments
+           (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave_webhook', $7, $8, $9, NOW())
+           ON CONFLICT (selar_reference) DO NOTHING
+           RETURNING id`,
+          [payId, partner.id, email, amount, currency, partner.frequency || frequency, canonicalRef, `Auto-verified Flutterwave #${data.id || ''} (${event || 'charge.completed'})`, data.created_at ? new Date(data.created_at) : new Date()]
+        );
+        insertedNew = ins.rowCount > 0;
+      }
+
       // If this was a newly logged recurring renewal (2nd+ payment), send a warm thank-you receipt!
-      if (ins.rowCount > 0) {
+      if (insertedNew) {
         const allPays = await pool.query('SELECT * FROM apostle_partner_payments WHERE partner_id = $1 ORDER BY paid_at DESC', [partner.id]);
         if (allPays.rowCount >= 2) {
           const metrics = computePartnerConsistency(partner, allPays.rows);
@@ -6579,7 +6600,7 @@ Joshua's Generation`;
         }
       }
 
-      console.log(`[Flutterwave Partner Webhook] Recorded ${uniqueRef} for ${email} (${currency} ${amount})`);
+      console.log(`[Flutterwave Partner Webhook] Processed ref=${canonicalRef} (new=${insertedNew}) for ${email} (${currency} ${amount})`);
       sendJson(res, 200, { success: true, recorded: true });
     } catch (e) {
       console.error('Flutterwave partner webhook error:', e);
