@@ -21,8 +21,10 @@ import { getSavedTestimonies, saveTestimony, deleteTestimony } from '@/data/test
 import { EmailPhotoModal, type EmailPhotoPosition } from '@/components/EmailPhotoModal';
 import { SubscriberEmailHistoryModal } from '@/components/SubscriberEmailHistoryModal';
 import PrayerWatchAdminTab from '@/components/PrayerWatchAdminTab';
+import SonsDaughtersAdminTab from '@/components/SonsDaughtersAdminTab';
+import ApostlePartnersAdminTab from '@/components/ApostlePartnersAdminTab';
 
-type AdminTab = 'dashboard' | 'users' | 'sermons' | 'sons-daughters-sermons' | 'partners-sermons' | 'books' | 'blog' | 'radio' | 'prayer-watch' | 'donations' | 'analytics' | 'prayer' | 'moderation' | 'settings' | 'events' | 'messages' | 'subscribers' | 'sa-subscribers' | 'sd-subscribers' | 'old-subscribers' | 'midnight-prayer-subscribers' | 'testimonies' | 'redirect-links' | 'form-builder';
+type AdminTab = 'dashboard' | 'users' | 'sermons' | 'sons-daughters-sermons' | 'partners-sermons' | 'books' | 'blog' | 'radio' | 'prayer-watch' | 'sd-onboarding' | 'apostle-partners' | 'donations' | 'analytics' | 'prayer' | 'moderation' | 'settings' | 'events' | 'messages' | 'subscribers' | 'sa-subscribers' | 'sd-subscribers' | 'old-subscribers' | 'midnight-prayer-subscribers' | 'testimonies' | 'redirect-links' | 'form-builder';
 
 export const getCurrencySymbol = (currency?: string) => {
   const symbols: Record<string, string> = {
@@ -165,6 +167,8 @@ export default function AdminDashboard({
     { id: 'form-builder', label: 'Form Builder', icon: FileText },
     { id: 'radio', label: 'Radio', icon: Radio, badge: 'Mixlr' },
     { id: 'prayer-watch', label: '24/7 Prayer Watch', icon: Clock, badge: '12' },
+    { id: 'sd-onboarding', label: 'S&D Onboarding', icon: UserPlus, badge: 'New' },
+    { id: 'apostle-partners', label: 'Apostle Partners', icon: Heart, badge: 'Flw' },
     { id: 'donations', label: 'Donations', icon: DollarSign },
     { id: 'prayer', label: 'Prayer', icon: Heart },
     { id: 'moderation', label: 'Moderation', icon: Shield },
@@ -246,6 +250,8 @@ export default function AdminDashboard({
       case 'messages': return <MessagesTab onCountChange={setUnreadMsgCount} />;
       case 'radio': return <RadioTab mixlrUrl={mixlrUrl} isRadioActive={isRadioActive} onUpdateRadio={onUpdateRadio} />;
       case 'prayer-watch': return <PrayerWatchAdminTab />;
+      case 'sd-onboarding': return <SonsDaughtersAdminTab />;
+      case 'apostle-partners': return <ApostlePartnersAdminTab />;
       case 'donations': 
         return <DonationsTab donations={donations} loading={loadingDonations} onRefresh={loadDonations} />;
       case 'analytics': return <AnalyticsTab sermons={sermons} books={books} users={users} />;

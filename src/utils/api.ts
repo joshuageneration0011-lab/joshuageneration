@@ -1,4 +1,4 @@
-import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission, RadioSession, RadioComment, PrayerWatchConfig } from '../types';
+import type { Subscriber, SubscriberEmailHistory, Sermon, Book, BlogPost, Donation, Settings, Event, Testimony, CustomForm, FormSubmission, RadioSession, RadioComment, PrayerWatchConfig, SdOnboardingSession, SdOnboardingAdminConfig, SdOnboardingAdminApplicant, SdOnboardingTrack, ApostlePartnerPublicConfig, ApostlePartnerAdminConfig, ApostlePartnerRecord } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined
   ? import.meta.env.VITE_API_BASE_URL
@@ -1016,6 +1016,298 @@ export const api = {
   getFormExportUrl(formId: string): string {
     const token = localStorage.getItem('jg_admin_token');
     return `${API_BASE_URL}/api/forms/export/${formId}?token=${encodeURIComponent(token || '')}`;
+  },
+
+  // --- SONS & DAUGHTERS OF FAITH ONBOARDING ---
+  async getSdOnboardingPublic(): Promise<{
+    title: string;
+    subtitle: string;
+    requiredPercent: number;
+    totalTeachings: number;
+    totalTracks: number;
+    tracks: Array<{ trackId: string; teachingNumber: number; title: string; duration: string; durationSeconds: number }>;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/public`);
+    if (!res.ok) throw new Error('Failed to load page details');
+    return res.json();
+  },
+
+  async applySdOnboarding(payload: {
+    fullName: string;
+    phone: string;
+    email: string;
+    understanding: string;
+    hasSpiritualFather: boolean;
+  }): Promise<SdOnboardingSession & { alreadyRegistered?: boolean; message?: string; email?: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err: any = new Error(data.error || 'Could not submit your form.');
+      err.code = data.code;
+      throw err;
+    }
+    return data;
+  },
+
+  async requestSdResumeCode(email: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/request-resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to send code');
+    return data;
+  },
+
+  async verifySdResumeCode(email: string, code: string): Promise<SdOnboardingSession> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/verify-resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Invalid code');
+    return data;
+  },
+
+  async getSdOnboardingSession(token: string): Promise<SdOnboardingSession> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/session?token=${encodeURIComponent(token)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Session not found');
+    return data;
+  },
+
+  async sendSdListeningHeartbeat(payload: {
+    token: string;
+    trackId: string;
+    currentTime: number;
+    durationSeconds: number;
+    deltaSeconds: number;
+    isPlaying: boolean;
+    playbackRate: number;
+    muted: boolean;
+  }): Promise<{
+    success: boolean;
+    trackId: string;
+    listenedSeconds: number;
+    lastPositionSeconds: number;
+    durationSeconds: number;
+    completed: boolean;
+    justCompletedTrack: boolean;
+    completedCount: number;
+    totalTracks: number;
+    completedAll: boolean;
+    justCompletedAll: boolean;
+    whatsappUrl: string | null;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to save progress');
+    return data;
+  },
+
+  async getSdOnboardingAdminOverview(): Promise<{
+    config: SdOnboardingAdminConfig;
+    tracks: SdOnboardingTrack[];
+    applicants: SdOnboardingAdminApplicant[];
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/admin/overview`, {
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to load Sons & Daughters onboarding data');
+    return res.json();
+  },
+
+  async saveSdOnboardingConfig(config: Partial<SdOnboardingAdminConfig>): Promise<SdOnboardingAdminConfig> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/admin/config`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(config),
+    });
+    await handleResponse(res, 'Failed to save configuration');
+    const data = await res.json();
+    return data.config;
+  },
+
+  async approveSdApplicant(id: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/admin/applicants/${id}/approve`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to approve applicant');
+    return true;
+  },
+
+  async deleteSdApplicant(id: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/sd-onboarding/admin/applicants/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to delete applicant');
+    return true;
+  },
+
+  // --- PARTNER WITH APOSTLE JOSHUA (SELAR + CONSISTENCY TRACKING) ---
+  async getApostlePartnerPublic(): Promise<ApostlePartnerPublicConfig> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/public`);
+    if (!res.ok) throw new Error('Failed to load partnership details');
+    return res.json();
+  },
+
+  async initiateApostlePartnerFlutterwave(payload: {
+    fullName: string;
+    phone: string;
+    email: string;
+    country?: string;
+    birthday?: string;
+    frequency: 'weekly' | 'monthly';
+    tierId?: string;
+    tierName: string;
+    amount: number;
+    currency: string;
+    billingMode?: 'auto_renew' | 'flexible';
+    prayerRequest?: string;
+  }): Promise<{
+    success: boolean;
+    txRef: string;
+    isRecurringPlan: boolean;
+    paymentLink: string;
+    partner: {
+      id: string;
+      fullName: string;
+      phone: string;
+      email: string;
+      frequency: string;
+      tierId: string;
+      tierName: string;
+      pledgedAmount: number;
+      currency: string;
+    };
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/initiate-flutterwave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not start Flutterwave checkout.');
+    return data;
+  },
+
+  async verifyApostlePartnerPayment(payload: {
+    transactionId: string;
+    txRef?: string;
+    email?: string;
+    fullName?: string;
+    phone?: string;
+    frequency?: string;
+    tierId?: string;
+    tierName?: string;
+  }): Promise<{
+    success: boolean;
+    txRef?: string;
+    paidAt?: string;
+    partner: {
+      id: string;
+      fullName: string;
+      email: string;
+      phone: string;
+      frequency: string;
+      tierName: string;
+      pledgedAmount: number;
+      currency: string;
+    };
+    benefits: string[];
+    whatsappDirectUrl: string;
+    whatsappButtonLabel: string;
+    whatsappPromptText: string;
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/verify-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not verify partnership payment.');
+    return data;
+  },
+
+  async getApostlePartnersAdminOverview(): Promise<{
+    config: ApostlePartnerAdminConfig;
+    partners: ApostlePartnerRecord[];
+    stats: {
+      total: number;
+      consistent: number;
+      dueSoon: number;
+      inconsistent: number;
+      newPending: number;
+      totalPayments: number;
+    };
+  }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/overview`, {
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to load partners overview');
+    return res.json();
+  },
+
+  async saveApostlePartnerConfig(config: Partial<ApostlePartnerAdminConfig>): Promise<ApostlePartnerAdminConfig> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/config`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(config),
+    });
+    await handleResponse(res, 'Failed to save partner settings');
+    const data = await res.json();
+    return data.config;
+  },
+
+  async recordApostlePartnerPayment(partnerId: string, payload: {
+    amount: number;
+    currency: string;
+    paidAt?: string;
+    notes?: string;
+  }): Promise<{ success: boolean; paymentId: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/partners/${partnerId}/payments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    await handleResponse(res, 'Failed to record payment');
+    return res.json();
+  },
+
+  async deleteApostlePartner(partnerId: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/partners/${partnerId}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    await handleResponse(res, 'Failed to delete partner');
+    return true;
+  },
+
+  async sendApostlePartnersEmail(payload: {
+    subject: string;
+    htmlBody: string;
+    segment: string;
+    testEmail?: string;
+  }): Promise<{ success: boolean; message: string; recipientCount?: number }> {
+    const res = await fetch(`${API_BASE_URL}/api/partners-apostle/admin/send-email`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    await handleResponse(res, 'Failed to send partner email');
+    return res.json();
   }
 };
 

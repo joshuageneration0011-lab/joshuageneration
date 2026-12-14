@@ -46,6 +46,8 @@ const PrayerRoomPage = lazy(() => import('@/components/PrayerRoomPage'));
 const LiveRadioPage = lazy(() => import('@/components/LiveRadioPage'));
 const PrayerTimePage = lazy(() => import('@/components/PrayerTimePage'));
 const PrayerWatchPage = lazy(() => import('@/components/PrayerWatchPage'));
+const SonsDaughtersOnboardingPage = lazy(() => import('@/components/SonsDaughtersOnboardingPage'));
+const PartnerWithApostlePage = lazy(() => import('@/components/PartnerWithApostlePage'));
 import type { Sermon, Book, BlogPost, Event } from '@/types';
 
 const PageLoader = () => (
@@ -74,7 +76,7 @@ const getPageFromPath = (): Page => {
   }
 
   // Only redirect other pages to thank-you if payment callback status is successful or completed
-  if (rawPath !== 'donate' && (txRef || transactionId) && (status === 'successful' || status === 'completed')) {
+  if (rawPath !== 'donate' && rawPath !== 'partner-with-apostle' && (txRef || transactionId) && (status === 'successful' || status === 'completed')) {
     return 'thank-you';
   }
   if (rawPath.startsWith('blog/')) return 'blog-details';
@@ -96,8 +98,14 @@ const getPageFromPath = (): Page => {
   if (rawPath === 'prayer-watch' || rawPath === '247-prayer-watch' || rawPath === 'prayerwatch') {
     return 'prayer-watch';
   }
+  if (rawPath === 'join-sons-and-daughters' || rawPath === 'sons-and-daughters-of-faith') {
+    return 'join-sons-and-daughters';
+  }
+  if (rawPath === 'partner-with-apostle') {
+    return 'partner-with-apostle';
+  }
 
-  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch'];
+  const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch', 'join-sons-and-daughters', 'sons-and-daughters-of-faith', 'partner-with-apostle'];
   if (validPages.includes(rawPath)) {
     return rawPath;
   }
@@ -163,7 +171,7 @@ export default function App() {
     const rawPath = window.location.pathname.replace(/^\//, '').replace(/\/$/, '').trim();
     if (!rawPath) return;
 
-    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch'];
+    const validPages: string[] = ['home', 'admin', 'admin-login', 'getupdates', 'southafricaupdates', 'sondaughter', 'sermons', 'sermon-player', 'books', 'book-details', 'blog', 'blog-details', 'donate', 'thank-you', 'partnership', 'podcast', 'contact', 'privacy-policy', 'terms-of-service', 'cookie-policy', 'sons-daughters', 'partners', 'encounter', 'encounters', 'daily-devotional', 'events', 'createimage', 'create-image', 'image-generator', 'ai-generator', 'dall-e', 'custom-form', 'counter', '247prayers', 'prayer', 'prayer-room', '247prayer', 'live-radio', 'radio', 'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone', 'prayer-watch', '247-prayer-watch', 'prayerwatch', 'join-sons-and-daughters', 'sons-and-daughters-of-faith', 'partner-with-apostle'];
     
     const isStandardPage = validPages.includes(rawPath.toLowerCase()) || 
       rawPath.startsWith('blog/') || 
@@ -1134,6 +1142,42 @@ export default function App() {
         <main className="pt-16">
           <Suspense fallback={<PageLoader />}>
             <CustomFormPage slug={slug} onNavigateHome={() => navigate('home')} />
+          </Suspense>
+        </main>
+        <Footer onNavigate={navigate} />
+      </div>
+    );
+  }
+
+  if (currentPage === 'partner-with-apostle') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Navbar
+          onNavigate={navigate}
+          onAdminClick={handleAdminClick}
+          currentPage={currentPage}
+        />
+        <main className="pt-16">
+          <Suspense fallback={<PageLoader />}>
+            <PartnerWithApostlePage onBack={() => navigate('home')} />
+          </Suspense>
+        </main>
+        <Footer onNavigate={navigate} />
+      </div>
+    );
+  }
+
+  if (currentPage === 'join-sons-and-daughters' || currentPage === 'sons-and-daughters-of-faith') {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Navbar
+          onNavigate={navigate}
+          onAdminClick={handleAdminClick}
+          currentPage={currentPage}
+        />
+        <main className="pt-16">
+          <Suspense fallback={<PageLoader />}>
+            <SonsDaughtersOnboardingPage onBack={() => navigate('home')} />
           </Suspense>
         </main>
         <Footer onNavigate={navigate} />

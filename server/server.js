@@ -306,7 +306,716 @@ const COMMENTS_FILE = path.join(DATA_DIR, 'comments.json');
 const RADIO_SESSIONS_FILE = path.join(DATA_DIR, 'radio_sessions.json');
 const RADIO_COMMENTS_FILE = path.join(DATA_DIR, 'radio_comments.json');
 const PRAYER_WATCH_FILE = path.join(DATA_DIR, 'prayer_watch.json');
+const SD_ONBOARDING_CONFIG_FILE = path.join(DATA_DIR, 'sd_onboarding_config.json');
 const DEFAULTS_FILE = path.resolve(__dirname, 'default_data.json');
+
+const DEFAULT_APOSTLE_PARTNER_CONFIG = {
+  title: "APOSTLE JOSHUA’S PARTNERSHIP COMMUNITY",
+  tagline: "A community built on honour, fellowship and spiritual growth.",
+  subtitle: "The Apostle Joshua Partnership Community brings together individuals who share a special connection with his life, teachings and apostolic assignment. Through this platform, partners voluntarily support Apostle Joshua personally while enjoying exclusive opportunities for spiritual development, mentorship, fellowship and access to special ministry resources.",
+  commitmentTitle: "OUR COMMITMENT TO OUR PARTNERS",
+  commitmentBody: "We are committed to nurturing meaningful relationships, encouraging spiritual growth and creating an atmosphere of fellowship within our partnership community.\n\nEvery partner is deeply valued and appreciated, irrespective of their partnership category.\n\nGod has taken sides with you!",
+  paymentGateway: "flutterwave",
+  flutterwaveAccount: "prophetic", // 'prophetic' (Apostle Joshua personal) | 'mission'
+  flutterwaveWebhookHash: "",
+  whatsappDirectUrl: "https://wa.link/uo7ory",
+  whatsappButtonLabel: "Message Apostle Joshua on WhatsApp",
+  whatsappPromptText: "Hi Apostle Joshua, I just signed up to be a partner!",
+  tiers: [
+    {
+      id: "monthly_10",
+      label: "Faith Seed Partners",
+      frequency: "monthly",
+      amountUsd: 10,
+      priceNote: "$10 Monthly",
+      description: "Faithful monthly covenant seed supporting Apostle Joshua's assignment.",
+      benefits: [
+        "Special monthly prophetic declarations.",
+        "Monthly partners' email encouragement & ministry updates.",
+        "Continual prayer covering over your life and seed."
+      ]
+    },
+    {
+      id: "monthly_25",
+      label: "Covenant Partners",
+      frequency: "monthly",
+      amountUsd: 25,
+      priceNote: "$25 Monthly",
+      description: "Core monthly fellowship, prayers, and exclusive teachings.",
+      benefits: [
+        "Exclusive monthly partners’ prayer meeting with Apostle Joshua.",
+        "Special monthly prophetic declarations.",
+        "Access to the private partners’ community.",
+        "Exclusive monthly audio teaching."
+      ]
+    },
+    {
+      id: "monthly_50",
+      label: "Kingdom Partners",
+      frequency: "monthly",
+      amountUsd: 50,
+      priceNote: "$50 Monthly",
+      featured: true,
+      description: "Deeper spiritual development, books, and unpublished teachings.",
+      benefits: [
+        "All Covenant Partnership benefits.",
+        "Exclusive spiritual development sessions.",
+        "Complimentary access to selected digital books.",
+        "Special birthday prayer message.",
+        "Access to exclusive unpublished teachings."
+      ]
+    },
+    {
+      id: "monthly_100",
+      label: "Global Impact Partners",
+      frequency: "monthly",
+      amountUsd: 100,
+      priceNote: "$100 Monthly",
+      description: "Direct quarterly mentorship, full digital library & Q&A access.",
+      benefits: [
+        "All Kingdom Partnership benefits.",
+        "Quarterly private group mentorship with Apostle Joshua.",
+        "Complimentary access to all his digital books.",
+        "Early access to new teachings and publications.",
+        "Exclusive interactive question-and-answer sessions."
+      ]
+    },
+    {
+      id: "monthly_250",
+      label: "Kingdom Pillars",
+      frequency: "monthly",
+      amountUsd: 250,
+      priceNote: "$250 and Above Monthly",
+      description: "Premier roundtable fellowship, priority access & retreat privileges.",
+      benefits: [
+        "All Global Impact Partnership benefits.",
+        "Quarterly private roundtable meetings with Apostle Joshua.",
+        "Priority appointment scheduling, subject to availability.",
+        "Complimentary access to selected retreats and special programmes.",
+        "Annual exclusive partners’ appreciation meeting."
+      ]
+    },
+    {
+      id: "weekly_5",
+      label: "Weekly Seed Partner",
+      frequency: "weekly",
+      amountUsd: 5,
+      priceNote: "$5 Weekly",
+      description: "Consistent weekly partnership seed (~$20/month).",
+      benefits: [
+        "Special monthly prophetic declarations.",
+        "Access to the private partners’ community.",
+        "Exclusive monthly audio teaching."
+      ]
+    },
+    {
+      id: "weekly_10",
+      label: "Weekly Covenant Partner",
+      frequency: "weekly",
+      amountUsd: 10,
+      priceNote: "$10 Weekly",
+      description: "Weekly rhythm aligned with Covenant Partnership (~$40/month).",
+      benefits: [
+        "Exclusive monthly partners’ prayer meeting with Apostle Joshua.",
+        "Special monthly prophetic declarations.",
+        "Access to the private partners’ community.",
+        "Exclusive monthly audio teaching."
+      ]
+    },
+    {
+      id: "weekly_25",
+      label: "Weekly Kingdom Partner",
+      frequency: "weekly",
+      amountUsd: 25,
+      priceNote: "$25 Weekly",
+      featured: true,
+      description: "Weekly rhythm aligned with Global Impact Partnership (~$100/month).",
+      benefits: [
+        "All Kingdom Partnership benefits.",
+        "Quarterly private group mentorship with Apostle Joshua.",
+        "Complimentary access to all his digital books.",
+        "Special birthday prayer message."
+      ]
+    },
+    {
+      id: "weekly_50",
+      label: "Weekly Impact Partner",
+      frequency: "weekly",
+      amountUsd: 50,
+      priceNote: "$50 Weekly",
+      description: "High-impact weekly covenant partnership (~$200/month).",
+      benefits: [
+        "All Global Impact Partnership benefits.",
+        "Early access to new teachings and publications.",
+        "Exclusive interactive question-and-answer sessions."
+      ]
+    },
+    {
+      id: "weekly_100",
+      label: "Weekly Kingdom Pillar",
+      frequency: "weekly",
+      amountUsd: 100,
+      priceNote: "$100 Weekly",
+      description: "Premier weekly Kingdom Pillar partnership (~$400/month).",
+      benefits: [
+        "All Global Impact Partnership benefits.",
+        "Quarterly private roundtable meetings with Apostle Joshua.",
+        "Priority appointment scheduling, subject to availability.",
+        "Complimentary access to selected retreats and annual appreciation meeting."
+      ]
+    }
+  ]
+};
+
+function buildPartnerWelcomeEmailHtml(fullName, frequency, tierName, amountLabel, benefits, whatsappUrl) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved Partner');
+  const freqLabel = frequency === 'weekly' ? 'Weekly' : 'Monthly';
+  const benefitsList = Array.isArray(benefits) && benefits.length > 0
+    ? `<div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 18px; margin: 18px 0;">
+         <div style="font-weight: bold; color: #0b1329; margin-bottom: 8px; font-size: 14px;">Your Partnership Benefits:</div>
+         <ul style="margin: 0; padding-left: 18px; color: #374151; font-size: 14px; line-height: 1.7;">
+           ${benefits.map(b => `<li>${escapeHtmlBasic(b)}</li>`).join('')}
+         </ul>
+       </div>`
+    : '';
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0b1329; padding: 28px 24px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 21px;">Thank You, ${safeName}!</h1>
+        <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px; font-weight: bold;">Apostle Joshua’s Partnership Community</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 15px; line-height: 1.7;">
+        <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; text-align: center;">
+          <div style="font-size: 12px; text-transform: uppercase; font-weight: bold; color: #065f46; letter-spacing: 0.5px;">Partnership Seed Received</div>
+          <div style="font-size: 24px; font-weight: 800; color: #0b1329; margin-top: 4px;">${escapeHtmlBasic(amountLabel)}</div>
+          <div style="font-size: 13px; color: #047857; font-weight: bold;">${freqLabel} Partnership Confirmed</div>
+        </div>
+
+        <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 14px; padding: 20px; margin: 18px 0; color: #1f2937;">
+          <p style="margin-top: 0; font-weight: bold; color: #0b1329;">Dear Beloved Partner,</p>
+          <p>I decree and declare that you have entered your season of speedy harvest. Every seed you have sown shall produce an abundant harvest without delay, in Jesus’ name. <strong>(Amos 9:13, Genesis 26:12)</strong></p>
+          <p style="margin-bottom: 0;">Let the dew of heaven rest upon your life, family, business, career and finances. May the works of your hands experience supernatural increase, and may every dry season give way to overflowing abundance, in Jesus name. <strong>(Genesis 27:28, Deuteronomy 28:12, Isaiah 44:3–4)</strong></p>
+        </div>
+
+        ${benefitsList}
+
+        <p style="text-align: center; margin-top: 22px;"><strong>Send a Direct Message to Apostle Joshua on WhatsApp:</strong><br/>Tap the green button below to let Apostle Joshua know you just signed up as a partner:</p>
+        <div style="text-align: center; margin: 18px 0 24px 0;">
+          <a href="${whatsappUrl}" style="display: inline-block; background: #16a34a; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 15px; padding: 15px 28px; border-radius: 12px;">
+            MESSAGE APOSTLE JOSHUA ON WHATSAPP
+          </a>
+        </div>
+        <p style="font-size: 13px; color: #6b7280;">You will receive your Monthly Partners Zoom Prayer Meeting invitations, prophetic declarations, and ministry updates right here in your inbox.</p>
+        <p style="margin-bottom: 0; font-weight: bold; color: #0b1329;">God has taken sides with you!<br/>Apostle Joshua Iyemifokhae &amp; Partners Desk</p>
+      </div>
+    </div>
+  `;
+}
+
+function buildPartnerRenewalThankYouHtml(fullName, amountLabel, streakText) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved Partner');
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0b1329; padding: 24px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 20px;">Thank You for Your Partnership Seed!</h1>
+        <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px; font-weight: bold;">Apostle Joshua’s Partnership Community</p>
+      </div>
+      <div style="padding: 26px 24px; color: #1f2937; font-size: 15px; line-height: 1.65;">
+        <p style="margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+        <p>We have received your partnership seed of <strong>${escapeHtmlBasic(amountLabel)}</strong>! ${streakText ? `Thank you for your faithfulness (${escapeHtmlBasic(streakText)}).` : ''}</p>
+        <p>We continually pray over your life, family, business, and destiny. God has taken sides with you!</p>
+        <p style="margin-bottom: 0;">With honour and gratitude,<br/><strong>Apostle Joshua Iyemifokhae &amp; Partners Desk</strong></p>
+      </div>
+    </div>
+  `;
+}
+
+const FALLBACK_USD_RATES = {
+  USD: 1, NGN: 1450, GBP: 0.78, EUR: 0.92, ZAR: 18.0, GHS: 15.2, KES: 129,
+  CAD: 1.39, AUD: 1.54, UGX: 3700, TZS: 2650, RWF: 1360, ZMW: 27, MWK: 1730,
+  XOF: 605, XAF: 605, AED: 3.67, BWP: 13.5, SLL: 22.5, ETB: 125, EGP: 49,
+  MAD: 9.9, MUR: 46, GMD: 70, MZN: 64, BIF: 2900, GNF: 8600, KMF: 455,
+  MGA: 4600, INR: 84, JPY: 154, CNY: 7.25, SGD: 1.34, HKD: 7.78, MYR: 4.45,
+  PHP: 58.5, THB: 34.5, VND: 25400, BRL: 5.8, MXN: 20.2, ARS: 1000, CLP: 970,
+  COP: 4400, PEN: 3.78, CRC: 512, CHF: 0.88, NOK: 11.0, SEK: 10.9, DKK: 6.88,
+  PLN: 4.05, CZK: 23.4, HUF: 385, BGN: 1.80, TRY: 34.5, RUB: 98, ILS: 3.75,
+  SAR: 3.75, QAR: 3.64, BHD: 0.38, OMR: 0.385, NZD: 1.69, MOP: 8.0
+};
+
+const COUNTRY_TO_CURRENCY = {
+  NG: 'NGN', ZA: 'ZAR', GB: 'GBP', GH: 'GHS', KE: 'KES', CA: 'CAD', AU: 'AUD',
+  UG: 'UGX', TZ: 'TZS', RW: 'RWF', ZM: 'ZMW', MW: 'MWK', BW: 'BWP', SL: 'SLL',
+  ET: 'ETB', EG: 'EGP', MA: 'MAD', MU: 'MUR', GM: 'GMD', MZ: 'MZN', BI: 'BIF',
+  GN: 'GNF', KM: 'KMF', MG: 'MGA', AE: 'AED', SA: 'SAR', QA: 'QAR', BH: 'BHD',
+  OM: 'OMR', US: 'USD', NZ: 'NZD', IN: 'INR', JP: 'JPY', CN: 'CNY', SG: 'SGD',
+  HK: 'HKD', MY: 'MYR', PH: 'PHP', TH: 'THB', VN: 'VND', BR: 'BRL', MX: 'MXN',
+  AR: 'ARS', CL: 'CLP', CO: 'COP', PE: 'PEN', CR: 'CRC', CH: 'CHF', NO: 'NOK',
+  SE: 'SEK', DK: 'DKK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', BG: 'BGN', TR: 'TRY',
+  RU: 'RUB', IL: 'ILS', MO: 'MOP',
+  DE: 'EUR', FR: 'EUR', IT: 'EUR', ES: 'EUR', NL: 'EUR', IE: 'EUR', BE: 'EUR',
+  AT: 'EUR', PT: 'EUR', FI: 'EUR', GR: 'EUR', LU: 'EUR', SK: 'EUR', SI: 'EUR',
+  EE: 'EUR', LV: 'EUR', LT: 'EUR', CY: 'EUR', MT: 'EUR', HR: 'EUR',
+  CM: 'XAF', GA: 'XAF', CG: 'XAF', TD: 'XAF', CF: 'XAF', GQ: 'XAF',
+  SN: 'XOF', CI: 'XOF', BJ: 'XOF', TG: 'XOF', BF: 'XOF', ML: 'XOF', NE: 'XOF', GW: 'XOF'
+};
+
+let usdRatesCache = { rates: { ...FALLBACK_USD_RATES }, expiresAt: 0 };
+
+async function getUsdExchangeRates() {
+  if (usdRatesCache.expiresAt > Date.now()) {
+    return usdRatesCache.rates;
+  }
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const r = await fetch('https://open.er-api.com/v6/latest/USD', { signal: controller.signal });
+    clearTimeout(timeout);
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.result === 'success' && d.rates) {
+        const merged = { ...FALLBACK_USD_RATES, ...d.rates };
+        usdRatesCache = { rates: merged, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+        return merged;
+      }
+    }
+  } catch (err) {
+    console.warn('[Partner FX Rates] Using fallback rates:', err.message);
+  }
+  return usdRatesCache.rates;
+}
+
+async function getPartnerFlutterwaveKeys(accountType = 'prophetic') {
+  let clientId = '';
+  let clientSecret = '';
+  try {
+    if (pool) {
+      const r = await pool.query(
+        'SELECT flutterwave_prophetic_client_id, flutterwave_prophetic_client_secret, flutterwave_mission_client_id, flutterwave_mission_client_secret FROM settings WHERE id = 1'
+      );
+      const row = r.rows[0] || {};
+      if (accountType === 'mission') {
+        clientId = row.flutterwave_mission_client_id || row.flutterwave_prophetic_client_id || '';
+        clientSecret = row.flutterwave_mission_client_secret || row.flutterwave_prophetic_client_secret || '';
+      } else {
+        clientId = row.flutterwave_prophetic_client_id || row.flutterwave_mission_client_id || '';
+        clientSecret = row.flutterwave_prophetic_client_secret || row.flutterwave_mission_client_secret || '';
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to fetch Flutterwave keys for partnership:', err.message);
+  }
+  return { clientId, clientSecret };
+}
+
+async function getOrCreateFlutterwavePaymentPlan(clientSecret, accountType, amount, currency, interval, tierName) {
+  if (!clientSecret || !amount || amount <= 0) return null;
+  const cleanCurrency = String(currency || 'USD').toUpperCase();
+  const cleanInterval = interval === 'weekly' ? 'weekly' : 'monthly';
+  const planKey = `${accountType}_${cleanCurrency}_${cleanInterval}_${Number(amount).toFixed(2)}`;
+
+  try {
+    if (pool) {
+      const cached = await pool.query('SELECT flw_plan_id FROM apostle_partner_plans WHERE plan_key = $1', [planKey]);
+      if (cached.rowCount > 0 && cached.rows[0].flw_plan_id) {
+        return Number(cached.rows[0].flw_plan_id);
+      }
+    }
+
+    const planRes = await fetch('https://api.flutterwave.com/v3/payment-plans', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${clientSecret}`
+      },
+      body: JSON.stringify({
+        amount: Number(amount),
+        name: `Apostle Joshua ${tierName || 'Partner'} (${cleanCurrency} ${amount} ${cleanInterval})`.slice(0, 95),
+        interval: cleanInterval,
+        currency: cleanCurrency
+      })
+    });
+    const planData = await planRes.json().catch(() => ({}));
+    if (planRes.ok && planData.status === 'success' && planData.data?.id) {
+      const flwPlanId = Number(planData.data.id);
+      if (pool) {
+        await pool.query(
+          `INSERT INTO apostle_partner_plans (plan_key, flw_plan_id, amount, currency, interval, created_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())
+           ON CONFLICT (plan_key) DO UPDATE SET flw_plan_id = EXCLUDED.flw_plan_id`,
+          [planKey, flwPlanId, Number(amount), cleanCurrency, cleanInterval]
+        );
+      }
+      return flwPlanId;
+    }
+    console.warn('[Partner Flw Plan] Could not create recurring plan (falling back to standard checkout):', planData?.message || planRes.status);
+  } catch (err) {
+    console.warn('[Partner Flw Plan] Error creating recurring plan:', err.message);
+  }
+  return null;
+}
+
+async function getApostlePartnerConfig() {
+  try {
+    if (pool) {
+      const r = await pool.query('SELECT config FROM apostle_partner_config WHERE id = 1');
+      if (r.rowCount > 0 && r.rows[0].config) {
+        const cfg = typeof r.rows[0].config === 'string' ? JSON.parse(r.rows[0].config) : r.rows[0].config;
+        return {
+          ...DEFAULT_APOSTLE_PARTNER_CONFIG,
+          ...cfg,
+          tiers: Array.isArray(cfg.tiers) && cfg.tiers.length > 0 ? cfg.tiers : DEFAULT_APOSTLE_PARTNER_CONFIG.tiers
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to fetch apostle_partner_config:', err.message);
+  }
+  return { ...DEFAULT_APOSTLE_PARTNER_CONFIG };
+}
+
+function computePartnerConsistency(partner, payments) {
+  const sorted = [...payments].sort((a, b) => new Date(b.paid_at).getTime() - new Date(a.paid_at).getTime());
+  const now = Date.now();
+  const isWeekly = String(partner.frequency || 'monthly').toLowerCase() === 'weekly';
+  const cycleDays = isWeekly ? 7 : 30;
+  const consistentWindowDays = isWeekly ? 10 : 35;
+  const dueSoonWindowDays = isWeekly ? 18 : 50;
+
+  const paymentCount = sorted.length;
+  const lastPaidAt = sorted[0]?.paid_at || null;
+  const daysSinceLastPayment = lastPaidAt ? Math.floor((now - new Date(lastPaidAt).getTime()) / (1000 * 60 * 60 * 24)) : null;
+  const daysSinceSignup = partner.created_at ? Math.floor((now - new Date(partner.created_at).getTime()) / (1000 * 60 * 60 * 24)) : 0;
+
+  // Calculate consecutive streak from most recent payment backwards
+  let streak = 0;
+  if (paymentCount > 0) {
+    streak = 1;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const diffDays = (new Date(sorted[i].paid_at).getTime() - new Date(sorted[i + 1].paid_at).getTime()) / (1000 * 60 * 60 * 24);
+      if (diffDays <= consistentWindowDays + 5) {
+        streak++;
+      } else {
+        break;
+      }
+    }
+  }
+
+  let consistencyStatus = 'new_pending';
+  let consistencyLabel = 'New Signup (Pending)';
+
+  if (paymentCount === 0) {
+    if (daysSinceSignup > 7) {
+      consistencyStatus = 'inconsistent';
+      consistencyLabel = 'No Payment Yet';
+    } else {
+      consistencyStatus = 'new_pending';
+      consistencyLabel = 'New Signup';
+    }
+  } else if (daysSinceLastPayment !== null && daysSinceLastPayment <= consistentWindowDays) {
+    consistencyStatus = 'consistent';
+    consistencyLabel = streak > 1
+      ? `Consistent (${streak} ${isWeekly ? 'wks' : 'mos'} streak)`
+      : 'Consistent';
+  } else if (daysSinceLastPayment !== null && daysSinceLastPayment <= dueSoonWindowDays) {
+    consistencyStatus = 'due_soon';
+    consistencyLabel = `Due (${daysSinceLastPayment}d since last)`;
+  } else {
+    consistencyStatus = 'inconsistent';
+    consistencyLabel = `Inconsistent (${daysSinceLastPayment}d overdue)`;
+  }
+
+  // Group totals by currency
+  const totalsByCurrency = {};
+  for (const p of sorted) {
+    const cur = (p.currency || 'USD').toUpperCase();
+    totalsByCurrency[cur] = (totalsByCurrency[cur] || 0) + (Number(p.amount) || 0);
+  }
+
+  return {
+    paymentCount,
+    lastPaidAt,
+    daysSinceLastPayment,
+    streak,
+    cycleDays,
+    consistencyStatus,
+    consistencyLabel,
+    totalsByCurrency
+  };
+}
+
+const DEFAULT_SD_ONBOARDING_CONFIG = {
+  title: "Join Sons & Daughters of Faith",
+  subtitle: "Welcome! Follow 3 very simple steps to join the Sons & Daughters of Faith under Apostle Joshua Iyemifokhae (Joshua's Generation).",
+  whatsappUrl: "https://chat.whatsapp.com/IOLvAyC8kE2BFOdTRNmuOy?s=cl&p=i&iam=2",
+  congratsTitle: "Congratulations! Welcome to Sons & Daughters of Faith",
+  congratsMessage: "You have faithfully listened to all the foundational teachings! Tap the big green button below to join the official Sons & Daughters of Faith WhatsApp group.",
+  remindersEnabled: true,
+  requiredPercent: 95,
+  sermonIds: [
+    "sermon_private_47467",
+    "sermon_private_47483",
+    "sermon_private_47726",
+    "sermon_private_47800",
+    "sermon_private_48118",
+    "sermon_private_48145",
+    "s_1785916841363",
+    "sermon_private_47487"
+  ]
+};
+
+function parseDurationToSeconds(durationStr) {
+  if (typeof durationStr === 'number' && Number.isFinite(durationStr) && durationStr > 0) {
+    return Math.round(durationStr);
+  }
+  const str = String(durationStr || '').trim();
+  if (!str) return 0;
+  const parts = str.split(':').map(p => parseInt(p.trim(), 10));
+  if (parts.some(n => Number.isNaN(n) || n < 0)) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 1) return parts[0];
+  return 0;
+}
+
+function escapeHtmlBasic(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildSdWelcomeEmailHtml(fullName, resumeUrl, totalTeachings) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved');
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0b1329; padding: 28px 24px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 22px;">Sons &amp; Daughters of Faith</h1>
+        <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px; font-weight: bold;">Joshua's Generation • Apostle Joshua Iyemifokhae</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 16px; line-height: 1.6;">
+        <p style="margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Welcome! We have received your details to join the <strong>Sons &amp; Daughters of Faith</strong>.</p>
+        <p>Your next step is very simple: listen through all <strong>${totalTeachings} foundational teachings</strong> right on our website. Once you finish listening to all of them, the official <strong>Sons &amp; Daughters WhatsApp Group</strong> will open automatically for you!</p>
+        <div style="background: #fefce8; border: 1px solid #fde047; border-radius: 12px; padding: 14px 16px; margin: 18px 0; font-size: 14px; color: #713f12;">
+          <strong>Good to know:</strong> You do NOT have to finish everything in one day. Your progress saves automatically every few seconds. Anytime you stop, just tap the green button below to continue right where you stopped!
+        </div>
+        <div style="text-align: center; margin: 26px 0;">
+          <a href="${resumeUrl}" style="display: inline-block; background: #059669; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 16px; padding: 15px 28px; border-radius: 12px;">
+            TAP HERE TO LISTEN / CONTINUE
+          </a>
+        </div>
+        <p style="font-size: 13px; color: #6b7280;">Keep this email safe — this button is your personal link to return anytime from any phone or computer.</p>
+        <p style="margin-bottom: 0;">God bless you,<br/><strong>Joshua's Generation Team</strong></p>
+      </div>
+    </div>
+  `;
+}
+
+function buildSdResumeOtpEmailHtml(fullName, otpCode, resumeUrl) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved');
+  const spacedOtp = String(otpCode || '').split('').join(' ');
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0b1329; padding: 24px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 20px;">Continue Your Teachings</h1>
+        <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px; font-weight: bold;">Sons &amp; Daughters of Faith</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 16px; line-height: 1.6; text-align: center;">
+        <p style="margin-top: 0;">Hello <strong>${safeName}</strong>,</p>
+        <p>Tap the big green button below to go straight back to where you stopped:</p>
+        <div style="margin: 22px 0;">
+          <a href="${resumeUrl}" style="display: inline-block; background: #059669; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 16px; padding: 15px 28px; border-radius: 12px;">
+            TAP HERE TO CONTINUE LISTENING
+          </a>
+        </div>
+        <p style="font-size: 14px; color: #4b5563; margin-top: 24px;">Or type this 6-digit code on the website:</p>
+        <div style="display: inline-block; background: #f3f4f6; border: 2px dashed #0b1329; border-radius: 12px; padding: 14px 28px; font-size: 28px; font-weight: 800; letter-spacing: 4px; color: #0b1329; margin: 8px 0;">
+          ${spacedOtp}
+        </div>
+        <p style="font-size: 12px; color: #6b7280; margin-top: 14px;">This code is valid for 20 minutes.</p>
+      </div>
+    </div>
+  `;
+}
+
+function buildSdReminderEmailHtml(fullName, completedCount, totalCount, resumeUrl) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved');
+  const remaining = Math.max(0, totalCount - completedCount);
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: #0b1329; padding: 24px; text-align: center;">
+        <h1 style="color: #ffffff; margin: 0; font-size: 20px;">Keep Going, ${safeName}!</h1>
+        <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 13px; font-weight: bold;">Sons &amp; Daughters of Faith Onboarding</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 16px; line-height: 1.6;">
+        <p style="margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+        <p>You have already completed <strong>${completedCount} out of ${totalCount}</strong> teachings — only <strong>${remaining} left</strong> before your official <strong>Sons &amp; Daughters WhatsApp Group</strong> unlocks automatically!</p>
+        <p>Tap the big green button below to pick up from the exact second you stopped:</p>
+        <div style="text-align: center; margin: 26px 0;">
+          <a href="${resumeUrl}" style="display: inline-block; background: #059669; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 16px; padding: 15px 28px; border-radius: 12px;">
+            CONTINUE LISTENING NOW
+          </a>
+        </div>
+        <p style="margin-bottom: 0;">We are praying with you and excited to welcome you!<br/><strong>Joshua's Generation Team</strong></p>
+      </div>
+    </div>
+  `;
+}
+
+function buildSdCongratsEmailHtml(fullName, congratsTitle, congratsMessage, whatsappUrl) {
+  const safeName = escapeHtmlBasic(fullName || 'Beloved');
+  const safeTitle = escapeHtmlBasic(congratsTitle || 'Congratulations! Welcome to Sons & Daughters of Faith');
+  const safeMsg = escapeHtmlBasic(congratsMessage || 'You have finished all the teachings! Tap the button below to join the WhatsApp group.');
+  return `
+    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+      <div style="background: linear-gradient(135deg, #0b1329, #1e3a8a); padding: 30px 24px; text-align: center;">
+        <div style="font-size: 38px; margin-bottom: 8px;">🎉</div>
+        <h1 style="color: #ffffff; margin: 0; font-size: 22px;">${safeTitle}</h1>
+        <p style="color: #fbbf24; margin: 8px 0 0 0; font-size: 13px; font-weight: bold;">Joshua's Generation • Apostle Joshua Iyemifokhae</p>
+      </div>
+      <div style="padding: 28px 24px; color: #1f2937; font-size: 16px; line-height: 1.6; text-align: center;">
+        <p style="margin-top: 0;">Dear <strong>${safeName}</strong>,</p>
+        <p>${safeMsg}</p>
+        <div style="margin: 28px 0;">
+          <a href="${whatsappUrl}" style="display: inline-block; background: #16a34a; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 17px; padding: 16px 30px; border-radius: 14px;">
+            JOIN SONS &amp; DAUGHTERS WHATSAPP GROUP
+          </a>
+        </div>
+        <p style="font-size: 13px; color: #6b7280;">If the button does not open automatically, copy and paste this link into your browser:<br/><a href="${whatsappUrl}" style="color: #059669;">${whatsappUrl}</a></p>
+        <p style="margin-bottom: 0;">Welcome home!<br/><strong>Apostle Joshua Iyemifokhae &amp; Joshua's Generation</strong></p>
+      </div>
+    </div>
+  `;
+}
+
+async function getSdOnboardingConfig() {
+  try {
+    if (pool) {
+      const r = await pool.query('SELECT config FROM sd_onboarding_config WHERE id = 1');
+      if (r.rowCount > 0 && r.rows[0].config) {
+        const cfg = typeof r.rows[0].config === 'string' ? JSON.parse(r.rows[0].config) : r.rows[0].config;
+        return {
+          ...DEFAULT_SD_ONBOARDING_CONFIG,
+          ...cfg,
+          sermonIds: Array.isArray(cfg.sermonIds) && cfg.sermonIds.length > 0 ? cfg.sermonIds : DEFAULT_SD_ONBOARDING_CONFIG.sermonIds
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to fetch sd_onboarding_config:', err.message);
+  }
+  return { ...DEFAULT_SD_ONBOARDING_CONFIG };
+}
+
+async function getSdOnboardingTracks(config) {
+  const sermonIds = Array.isArray(config?.sermonIds) && config.sermonIds.length > 0
+    ? config.sermonIds
+    : DEFAULT_SD_ONBOARDING_CONFIG.sermonIds;
+  const tracks = [];
+  if (!pool) return tracks;
+
+  const { rows } = await pool.query(
+    'SELECT id, title, speaker, duration, thumbnail, audio_url, audios FROM sermons WHERE id = ANY($1::text[])',
+    [sermonIds]
+  );
+  const byId = new Map(rows.map(r => [r.id, r]));
+
+  let teachingNumber = 0;
+  for (const sid of sermonIds) {
+    const s = byId.get(sid);
+    if (!s) continue;
+    teachingNumber++;
+    const audiosArr = Array.isArray(s.audios) ? s.audios : [];
+    if (audiosArr.length > 1) {
+      audiosArr.forEach((part, idx) => {
+        const partUrl = part.audioUrl || part.audio_url || '';
+        if (!partUrl) return;
+        const partLabel = part.title ? part.title.replace(/^part\s*/i, 'Part ') : `Part ${idx + 1}`;
+        tracks.push({
+          trackId: `${s.id}::${part.id || idx + 1}`,
+          sermonId: s.id,
+          teachingNumber,
+          title: `${s.title} (${partLabel})`,
+          baseTitle: s.title,
+          partLabel,
+          speaker: s.speaker || 'Apostle Joshua Iyemifokhae',
+          duration: part.duration || '',
+          durationSeconds: parseDurationToSeconds(part.duration),
+          audioUrl: partUrl,
+          thumbnail: s.thumbnail || ''
+        });
+      });
+    } else if (s.audio_url) {
+      tracks.push({
+        trackId: s.id,
+        sermonId: s.id,
+        teachingNumber,
+        title: s.title,
+        baseTitle: s.title,
+        partLabel: '',
+        speaker: s.speaker || 'Apostle Joshua Iyemifokhae',
+        duration: s.duration || '',
+        durationSeconds: parseDurationToSeconds(s.duration),
+        audioUrl: s.audio_url,
+        thumbnail: s.thumbnail || ''
+      });
+    }
+  }
+  return tracks;
+}
+
+async function runSdOnboardingReminders() {
+  if (!pool) return;
+  try {
+    const config = await getSdOnboardingConfig();
+    if (!config.remindersEnabled) return;
+    const tracks = await getSdOnboardingTracks(config);
+    if (tracks.length === 0) return;
+
+    // Find in-progress applicants idle for 3+ days (stage 0) or 7+ days (stage 1)
+    const { rows } = await pool.query(`
+      SELECT id, full_name, email, access_token, reminder_stage, last_active_at, created_at
+      FROM sd_onboarding_applicants
+      WHERE status <> 'completed'
+        AND admin_approved = false
+        AND (
+          (reminder_stage = 0 AND COALESCE(last_active_at, created_at) < NOW() - INTERVAL '3 days')
+          OR
+          (reminder_stage = 1 AND COALESCE(last_active_at, created_at) < NOW() - INTERVAL '7 days')
+        )
+      LIMIT 25
+    `);
+
+    for (const app of rows) {
+      const prog = await pool.query(
+        'SELECT sermon_id, completed FROM sd_onboarding_progress WHERE applicant_id = $1',
+        [app.id]
+      );
+      const completedSet = new Set(prog.rows.filter(r => r.completed).map(r => r.sermon_id));
+      const completedCount = tracks.filter(t => completedSet.has(t.trackId)).length;
+      if (completedCount >= tracks.length) continue;
+
+      const firstName = (app.full_name || 'Beloved').trim().split(/\s+/)[0];
+      const resumeUrl = `https://joshuasgeneration.com/join-sons-and-daughters?token=${encodeURIComponent(app.access_token)}`;
+      const html = buildSdReminderEmailHtml(app.full_name, completedCount, tracks.length, resumeUrl);
+      const sent = await sendZeptoEmail(
+        app.email,
+        app.full_name,
+        `Keep Going, ${firstName}! You've Finished ${completedCount} of ${tracks.length} Teachings`,
+        html
+      );
+      if (sent && sent.success) {
+        await pool.query(
+          'UPDATE sd_onboarding_applicants SET reminder_stage = reminder_stage + 1, last_reminder_at = NOW() WHERE id = $1',
+          [app.id]
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[SD Onboarding Reminders] Error:', err.message);
+  }
+}
 
 const DEFAULT_PRAYER_WATCH_CONFIG = {
   title: "Joshua's Generation 24/7 Prayer Watch",
@@ -1549,6 +2258,135 @@ async function initDb() {
         console.warn('Failed to seed prayer_watch_config:', pwErr.message);
       }
 
+      // Sons & Daughters of Faith Onboarding tables
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sd_onboarding_config (
+          id INT PRIMARY KEY DEFAULT 1,
+          config JSONB NOT NULL,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      try {
+        const sdCfgCheck = await pool.query('SELECT 1 FROM sd_onboarding_config WHERE id = 1');
+        if (sdCfgCheck.rowCount === 0) {
+          await pool.query(
+            'INSERT INTO sd_onboarding_config (id, config) VALUES (1, $1::jsonb)',
+            [JSON.stringify(DEFAULT_SD_ONBOARDING_CONFIG)]
+          );
+          console.log('Seeded sd_onboarding_config table.');
+        }
+      } catch (sdCfgErr) {
+        console.warn('Failed to seed sd_onboarding_config:', sdCfgErr.message);
+      }
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sd_onboarding_applicants (
+          id VARCHAR(120) PRIMARY KEY,
+          full_name VARCHAR(255) NOT NULL,
+          phone VARCHAR(100) NOT NULL,
+          email VARCHAR(255) UNIQUE NOT NULL,
+          understanding TEXT NOT NULL,
+          has_spiritual_father BOOLEAN DEFAULT FALSE,
+          access_token VARCHAR(128) UNIQUE NOT NULL,
+          resume_otp VARCHAR(16),
+          resume_otp_expires BIGINT,
+          status VARCHAR(40) DEFAULT 'in_progress',
+          admin_approved BOOLEAN DEFAULT FALSE,
+          reminder_stage INT DEFAULT 0,
+          last_reminder_at TIMESTAMP,
+          congrats_email_sent BOOLEAN DEFAULT FALSE,
+          completed_at TIMESTAMP,
+          last_active_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sd_onboarding_progress (
+          applicant_id VARCHAR(120) NOT NULL REFERENCES sd_onboarding_applicants(id) ON DELETE CASCADE,
+          sermon_id VARCHAR(120) NOT NULL,
+          listened_seconds INT DEFAULT 0,
+          last_position_seconds INT DEFAULT 0,
+          duration_seconds INT DEFAULT 0,
+          completed BOOLEAN DEFAULT FALSE,
+          completed_at TIMESTAMP,
+          last_heartbeat_at BIGINT DEFAULT 0,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (applicant_id, sermon_id)
+        );
+      `);
+
+      // Partner With Apostle Joshua tables (Selar + Consistency Tracking)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS apostle_partner_config (
+          id INT PRIMARY KEY DEFAULT 1,
+          config JSONB NOT NULL,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      try {
+        const apCfgCheck = await pool.query('SELECT 1 FROM apostle_partner_config WHERE id = 1');
+        if (apCfgCheck.rowCount === 0) {
+          await pool.query(
+            'INSERT INTO apostle_partner_config (id, config) VALUES (1, $1::jsonb)',
+            [JSON.stringify(DEFAULT_APOSTLE_PARTNER_CONFIG)]
+          );
+          console.log('Seeded apostle_partner_config table.');
+        }
+      } catch (apCfgErr) {
+        console.warn('Failed to seed apostle_partner_config:', apCfgErr.message);
+      }
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS apostle_partners (
+          id VARCHAR(120) PRIMARY KEY,
+          full_name VARCHAR(255) NOT NULL,
+          phone VARCHAR(100) NOT NULL DEFAULT '',
+          email VARCHAR(255) UNIQUE NOT NULL,
+          country VARCHAR(120) DEFAULT '',
+          birthday VARCHAR(60) DEFAULT '',
+          frequency VARCHAR(30) DEFAULT 'monthly',
+          tier_id VARCHAR(80) DEFAULT '',
+          tier_name VARCHAR(150) DEFAULT 'Custom Partner',
+          pledged_amount NUMERIC(14, 2) DEFAULT 0,
+          currency VARCHAR(16) DEFAULT 'USD',
+          prayer_request TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      try {
+        await pool.query("ALTER TABLE apostle_partners ADD COLUMN IF NOT EXISTS birthday VARCHAR(60) DEFAULT ''");
+      } catch {}
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS apostle_partner_plans (
+          plan_key VARCHAR(150) PRIMARY KEY,
+          flw_plan_id BIGINT NOT NULL,
+          amount NUMERIC(14, 2) NOT NULL,
+          currency VARCHAR(16) NOT NULL,
+          interval VARCHAR(20) NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS apostle_partner_payments (
+          id VARCHAR(120) PRIMARY KEY,
+          partner_id VARCHAR(120) NOT NULL REFERENCES apostle_partners(id) ON DELETE CASCADE,
+          email VARCHAR(255) NOT NULL,
+          amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+          currency VARCHAR(16) NOT NULL DEFAULT 'USD',
+          frequency VARCHAR(30) DEFAULT 'monthly',
+          source VARCHAR(40) DEFAULT 'selar_webhook',
+          selar_reference VARCHAR(255) UNIQUE,
+          notes TEXT DEFAULT '',
+          paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
       await pool.query(`
         CREATE TABLE IF NOT EXISTS redirect_links (
           id SERIAL PRIMARY KEY,
@@ -1886,7 +2724,9 @@ const server = http.createServer(async (req, res) => {
       'getupdates', 'southafricaupdates', 'sondaughter', 'thank-you', 'podcast', 'counter',
       '247prayers', 'prayer', 'prayer-room', '247prayer',
       'prayer-time', 'time-converter', 'midnight-prayer-time', 'timezone',
-      'prayer-watch', '247-prayer-watch', 'prayerwatch'
+      'prayer-watch', '247-prayer-watch', 'prayerwatch',
+      'join-sons-and-daughters', 'sons-and-daughters-of-faith',
+      'partner-with-apostle'
     ];
 
     if (rawSlug && !reservedSlugs.includes(rawSlug.toLowerCase()) && !rawSlug.includes('.')) {
@@ -1928,6 +2768,8 @@ const server = http.createServer(async (req, res) => {
     pathname === '/live-radio' || pathname === '/live-radio/' || pathname === '/radio' || pathname === '/radio/' ||
     pathname === '/prayer-time' || pathname === '/prayer-time/' || pathname === '/time-converter' || pathname === '/time-converter/' || pathname === '/midnight-prayer-time' || pathname === '/midnight-prayer-time/' || pathname === '/timezone' || pathname === '/timezone/' ||
     pathname === '/prayer-watch' || pathname === '/prayer-watch/' || pathname === '/247-prayer-watch' || pathname === '/247-prayer-watch/' || pathname === '/prayerwatch' || pathname === '/prayerwatch/' ||
+    pathname === '/join-sons-and-daughters' || pathname === '/join-sons-and-daughters/' || pathname === '/sons-and-daughters-of-faith' || pathname === '/sons-and-daughters-of-faith/' ||
+    pathname === '/partner-with-apostle' || pathname === '/partner-with-apostle/' ||
     pathname === '/sermons' || pathname === '/sermons/' || pathname === '/sermon' || pathname === '/sermon/' || pathname.startsWith('/sermon/') ||
     pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/') ||
     pathname === '/books' || pathname === '/books/' || pathname.startsWith('/books/') ||
@@ -1987,6 +2829,17 @@ const server = http.createServer(async (req, res) => {
       ) {
         title = "Joshua's Generation 24/7 Prayer Watch - How to Join";
         description = "Watch the step-by-step tutorial video, join our main Telegram group, and choose your 2-hour Prayer Watch WhatsApp group to intercede with believers worldwide.";
+        imageUrl = "https://joshuasgeneration.com/favicon.png";
+      } else if (
+        targetPath === '/join-sons-and-daughters' || targetPath === '/join-sons-and-daughters/' ||
+        targetPath === '/sons-and-daughters-of-faith' || targetPath === '/sons-and-daughters-of-faith/'
+      ) {
+        title = "Join Sons & Daughters of Faith - Joshua's Generation";
+        description = "Apply to join Sons & Daughters of Faith under Apostle Joshua Iyemifokhae, listen to the 8 foundational teachings, and unlock the official WhatsApp family.";
+        imageUrl = "https://joshuasgeneration.com/favicon.png";
+      } else if (targetPath === '/partner-with-apostle' || targetPath === '/partner-with-apostle/') {
+        title = "Partner With Apostle Joshua Iyemifokhae - Joshua's Generation";
+        description = "Become a weekly or monthly Kingdom Partner with Apostle Joshua Iyemifokhae via Selar. Support global gospel outreach, prayer watches, and receive monthly partner meetings.";
         imageUrl = "https://joshuasgeneration.com/favicon.png";
       } else if (targetPath.startsWith('/sermon/')) {
         const id = targetPath.split('/').pop();
@@ -4549,6 +5402,1337 @@ Joshua's Generation`;
     } catch (e) {
       console.error('Failed to save prayer watch config:', e);
       sendJson(res, 500, { error: 'Failed to save prayer watch config' });
+    }
+    return;
+  }
+
+  // =========================================================================
+  // SONS & DAUGHTERS OF FAITH ONBOARDING API (/api/sd-onboarding/*)
+  // =========================================================================
+
+  // Helper to assemble full applicant session response
+  const buildSdSessionPayload = async (applicant, config, tracks) => {
+    const progRes = await pool.query(
+      'SELECT sermon_id, listened_seconds, last_position_seconds, duration_seconds, completed, completed_at FROM sd_onboarding_progress WHERE applicant_id = $1',
+      [applicant.id]
+    );
+    const progress = {};
+    for (const row of progRes.rows) {
+      progress[row.sermon_id] = {
+        listenedSeconds: Number(row.listened_seconds) || 0,
+        lastPositionSeconds: Number(row.last_position_seconds) || 0,
+        durationSeconds: Number(row.duration_seconds) || 0,
+        completed: !!row.completed,
+        completedAt: row.completed_at || null
+      };
+    }
+    const completedCount = tracks.filter(t => progress[t.trackId]?.completed).length;
+    const completedAll = (tracks.length > 0 && completedCount >= tracks.length) || !!applicant.admin_approved;
+
+    return {
+      token: applicant.access_token,
+      applicant: {
+        id: applicant.id,
+        fullName: applicant.full_name,
+        phone: applicant.phone,
+        email: applicant.email,
+        understanding: applicant.understanding,
+        status: completedAll ? 'completed' : applicant.status,
+        adminApproved: !!applicant.admin_approved,
+        completedAt: applicant.completed_at || null,
+        createdAt: applicant.created_at || null
+      },
+      config: {
+        title: config.title,
+        subtitle: config.subtitle,
+        congratsTitle: config.congratsTitle,
+        congratsMessage: config.congratsMessage,
+        requiredPercent: Number(config.requiredPercent) || 95
+      },
+      tracks,
+      progress,
+      completedCount,
+      totalTracks: tracks.length,
+      completedAll,
+      whatsappUrl: completedAll ? config.whatsappUrl : null
+    };
+  };
+
+  // GET /api/sd-onboarding/public (Public metadata — NEVER leaks WhatsApp URL)
+  if (pathname === '/api/sd-onboarding/public' && method === 'GET') {
+    try {
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+      sendJson(res, 200, {
+        title: config.title,
+        subtitle: config.subtitle,
+        requiredPercent: Number(config.requiredPercent) || 95,
+        totalTeachings: Array.isArray(config.sermonIds) ? config.sermonIds.length : 8,
+        totalTracks: tracks.length,
+        tracks: tracks.map(t => ({
+          trackId: t.trackId,
+          teachingNumber: t.teachingNumber,
+          title: t.title,
+          duration: t.duration,
+          durationSeconds: t.durationSeconds
+        }))
+      });
+    } catch (e) {
+      console.error('SD Onboarding public error:', e);
+      sendJson(res, 500, { error: 'Failed to load onboarding info' });
+    }
+    return;
+  }
+
+  // POST /api/sd-onboarding/apply (Step 1 Form Submission)
+  if (pathname === '/api/sd-onboarding/apply' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const fullName = String(body.fullName || '').trim();
+      const phone = String(body.phone || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const understanding = String(body.understanding || '').trim();
+      const hasSpiritualFather = body.hasSpiritualFather === true || String(body.hasSpiritualFather || '').toLowerCase() === 'yes';
+
+      if (hasSpiritualFather) {
+        sendJson(res, 403, {
+          error: 'Because you currently have a spiritual father you are officially submitted to, you are not eligible to join Sons & Daughters of Faith here.',
+          code: 'HAS_SPIRITUAL_FATHER'
+        });
+        return;
+      }
+
+      if (!fullName || !phone || !email || !email.includes('@') || !understanding) {
+        sendJson(res, 400, { error: 'Please fill in your name, phone number, valid email address, and what you understand about spiritual fatherhood.' });
+        return;
+      }
+
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+
+      // Check if email already applied — send a 6-digit resume code + magic link instead of exposing session
+      const existingRes = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE LOWER(email) = $1', [email]);
+      if (existingRes.rowCount > 0) {
+        const existing = existingRes.rows[0];
+        const otp = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = Date.now() + 20 * 60 * 1000;
+        await pool.query(
+          'UPDATE sd_onboarding_applicants SET resume_otp = $1, resume_otp_expires = $2 WHERE id = $3',
+          [otp, expiresAt, existing.id]
+        );
+        const resumeUrl = `https://joshuasgeneration.com/join-sons-and-daughters?token=${encodeURIComponent(existing.access_token)}`;
+        sendZeptoEmail(
+          existing.email,
+          existing.full_name,
+          'Your 6-Digit Code to Continue Listening — Sons & Daughters of Faith',
+          buildSdResumeOtpEmailHtml(existing.full_name, otp, resumeUrl)
+        ).catch(err => console.warn('SD resume email error:', err.message));
+
+        sendJson(res, 200, {
+          alreadyRegistered: true,
+          email: existing.email,
+          message: 'You have already filled this form before! We just sent a 6-digit code and a green Continue button to your email so you can pick up right where you stopped.'
+        });
+        return;
+      }
+
+      const applicantId = `sdapp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const accessToken = crypto.randomBytes(24).toString('hex');
+
+      const insertRes = await pool.query(
+        `INSERT INTO sd_onboarding_applicants
+         (id, full_name, phone, email, understanding, has_spiritual_father, access_token, status, last_active_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, FALSE, $6, 'in_progress', NOW(), NOW())
+         RETURNING *`,
+        [applicantId, fullName, phone, email, understanding, accessToken]
+      );
+      const applicant = insertRes.rows[0];
+
+      // Send Welcome Email with one-click personal link (non-blocking)
+      const resumeUrl = `https://joshuasgeneration.com/join-sons-and-daughters?token=${encodeURIComponent(accessToken)}`;
+      sendZeptoEmail(
+        email,
+        fullName,
+        'Welcome to Sons & Daughters of Faith — Your 8 Teachings Link',
+        buildSdWelcomeEmailHtml(fullName, resumeUrl, Array.isArray(config.sermonIds) ? config.sermonIds.length : 8)
+      ).catch(err => console.warn('SD welcome email error:', err.message));
+
+      const payload = await buildSdSessionPayload(applicant, config, tracks);
+      sendJson(res, 200, { success: true, ...payload });
+    } catch (e) {
+      console.error('SD Onboarding apply error:', e);
+      sendJson(res, 500, { error: 'Could not save your form. Please try again.' });
+    }
+    return;
+  }
+
+  // POST /api/sd-onboarding/request-resume (Send 6-digit code + one-click link to email)
+  if (pathname === '/api/sd-onboarding/request-resume' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        sendJson(res, 400, { error: 'Please type a valid email address.' });
+        return;
+      }
+
+      const r = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE LOWER(email) = $1', [email]);
+      if (r.rowCount === 0) {
+        sendJson(res, 404, { error: 'We could not find this email address. Please fill the form first as a New Applicant.' });
+        return;
+      }
+      const applicant = r.rows[0];
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = Date.now() + 20 * 60 * 1000;
+      await pool.query(
+        'UPDATE sd_onboarding_applicants SET resume_otp = $1, resume_otp_expires = $2 WHERE id = $3',
+        [otp, expiresAt, applicant.id]
+      );
+
+      const resumeUrl = `https://joshuasgeneration.com/join-sons-and-daughters?token=${encodeURIComponent(applicant.access_token)}`;
+      const sent = await sendZeptoEmail(
+        applicant.email,
+        applicant.full_name,
+        'Your 6-Digit Code to Continue Listening — Sons & Daughters of Faith',
+        buildSdResumeOtpEmailHtml(applicant.full_name, otp, resumeUrl)
+      );
+
+      if (!sent || !sent.success) {
+        sendJson(res, 500, { error: 'We could not send the email right now. Please check your email address and try again.' });
+        return;
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        message: 'We sent a 6-digit code (and a big green Continue button) to your email! Check your inbox or Spam folder.'
+      });
+    } catch (e) {
+      console.error('SD Onboarding request-resume error:', e);
+      sendJson(res, 500, { error: 'Failed to send code. Please try again.' });
+    }
+    return;
+  }
+
+  // POST /api/sd-onboarding/verify-resume (Verify 6-digit code and restore session)
+  if (pathname === '/api/sd-onboarding/verify-resume' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const code = String(body.code || '').replace(/\s+/g, '').trim();
+      if (!email || !code) {
+        sendJson(res, 400, { error: 'Please enter both your email and the 6-digit code.' });
+        return;
+      }
+
+      const r = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE LOWER(email) = $1', [email]);
+      if (r.rowCount === 0) {
+        sendJson(res, 404, { error: 'Email address not found.' });
+        return;
+      }
+      const applicant = r.rows[0];
+      if (!applicant.resume_otp || applicant.resume_otp !== code) {
+        sendJson(res, 400, { error: 'That code is not correct. Please check the 6-digit code in your email and try again.' });
+        return;
+      }
+      if (Date.now() > Number(applicant.resume_otp_expires || 0)) {
+        sendJson(res, 400, { error: 'That code has expired. Please tap "Send New Code" to get a fresh one.' });
+        return;
+      }
+
+      await pool.query(
+        'UPDATE sd_onboarding_applicants SET resume_otp = NULL, resume_otp_expires = NULL, last_active_at = NOW() WHERE id = $1',
+        [applicant.id]
+      );
+
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+      const payload = await buildSdSessionPayload(applicant, config, tracks);
+      sendJson(res, 200, { success: true, ...payload });
+    } catch (e) {
+      console.error('SD Onboarding verify-resume error:', e);
+      sendJson(res, 500, { error: 'Failed to verify code. Please try again.' });
+    }
+    return;
+  }
+
+  // GET /api/sd-onboarding/session?token=... (Restore progress by personal token)
+  if (pathname === '/api/sd-onboarding/session' && method === 'GET') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const token = String(parsedUrl.searchParams.get('token') || '').trim();
+      if (!token) {
+        sendJson(res, 401, { error: 'Session token missing' });
+        return;
+      }
+
+      const r = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE access_token = $1', [token]);
+      if (r.rowCount === 0) {
+        sendJson(res, 401, { error: 'Session not found. Please sign in with your email to continue.' });
+        return;
+      }
+      const applicant = r.rows[0];
+      await pool.query('UPDATE sd_onboarding_applicants SET last_active_at = NOW() WHERE id = $1', [applicant.id]);
+
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+      const payload = await buildSdSessionPayload(applicant, config, tracks);
+      sendJson(res, 200, { success: true, ...payload });
+    } catch (e) {
+      console.error('SD Onboarding session error:', e);
+      sendJson(res, 500, { error: 'Failed to load your progress.' });
+    }
+    return;
+  }
+
+  // POST /api/sd-onboarding/heartbeat (Server-side cheat-proof listening verification)
+  if (pathname === '/api/sd-onboarding/heartbeat' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const token = String(body.token || '').trim();
+      const trackId = String(body.trackId || '').trim();
+      const isPlaying = body.isPlaying === true;
+      const muted = body.muted === true;
+      const playbackRate = Number(body.playbackRate) || 1;
+      const clientCurrentTime = Math.max(0, Math.floor(Number(body.currentTime) || 0));
+      const clientDuration = Math.max(0, Math.floor(Number(body.durationSeconds) || 0));
+      const rawDelta = Math.max(0, Math.floor(Number(body.deltaSeconds) || 0));
+
+      if (!token || !trackId) {
+        sendJson(res, 400, { error: 'Missing token or trackId' });
+        return;
+      }
+
+      const appRes = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE access_token = $1', [token]);
+      if (appRes.rowCount === 0) {
+        sendJson(res, 401, { error: 'Invalid session token' });
+        return;
+      }
+      const applicant = appRes.rows[0];
+
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+      const track = tracks.find(t => t.trackId === trackId);
+      if (!track) {
+        sendJson(res, 404, { error: 'Teaching track not found' });
+        return;
+      }
+
+      // Always prefer server-known duration from DB; enforce sensible minimum so client cannot spoof duration=1
+      const trueDuration = track.durationSeconds > 30
+        ? track.durationSeconds
+        : Math.max(60, clientDuration);
+      const requiredPercent = Math.min(99, Math.max(80, Number(config.requiredPercent) || 95));
+      const requiredSeconds = Math.floor(trueDuration * (requiredPercent / 100));
+
+      const existingRes = await pool.query(
+        'SELECT * FROM sd_onboarding_progress WHERE applicant_id = $1 AND sermon_id = $2',
+        [applicant.id, trackId]
+      );
+      const existing = existingRes.rowCount > 0 ? existingRes.rows[0] : null;
+      const prevListened = existing ? (Number(existing.listened_seconds) || 0) : 0;
+      const prevLastHeartbeat = existing ? (Number(existing.last_heartbeat_at) || 0) : 0;
+      const prevCompleted = existing ? !!existing.completed : false;
+
+      const now = Date.now();
+      let creditedDelta = 0;
+      const effectiveRate = Math.min(2, Math.max(1, playbackRate));
+
+      // Only credit real listening when actively playing, unmuted, and speed <= 2x
+      if (isPlaying && !muted && playbackRate <= 2.05 && rawDelta > 0) {
+        const wallElapsedSec = prevLastHeartbeat > 0 ? (now - prevLastHeartbeat) / 1000 : 999;
+        if (wallElapsedSec >= 60) {
+          // First heartbeat or fresh resume after a pause: cap at one normal interval scaled by speed (up to 2x)
+          creditedDelta = Math.min(rawDelta, Math.ceil(22 * effectiveRate));
+        } else {
+          // Continuous playback: never credit more than real wall-clock time * playback speed (+6s network buffer), max 65s per beat
+          creditedDelta = Math.min(rawDelta, Math.ceil(wallElapsedSec * effectiveRate) + 6, 65);
+        }
+      }
+
+      // Anti-skip check: block claiming a position far ahead of verified listened_seconds
+      const maxAllowedPos = prevCompleted ? trueDuration : (prevListened + creditedDelta + 15);
+      const safeCurrentPos = Math.min(clientCurrentTime, maxAllowedPos, trueDuration);
+      if (!prevCompleted && clientCurrentTime > prevListened + Math.ceil(45 * effectiveRate)) {
+        // Client jumped way ahead — do not award credit for a skipped jump
+        creditedDelta = 0;
+      }
+
+      // Only advance listened_seconds when listening at or near their frontier (re-listening earlier parts doesn't artificially speed up completion, though still saves position)
+      let newListened = prevListened;
+      if (creditedDelta > 0) {
+        if (safeCurrentPos >= prevListened - 15 || prevListened === 0) {
+          newListened = Math.min(trueDuration, Math.max(prevListened + creditedDelta, Math.min(safeCurrentPos, prevListened + creditedDelta)));
+        }
+      }
+
+      const nowCompleted = prevCompleted || (newListened >= requiredSeconds);
+      if (nowCompleted && newListened < requiredSeconds) {
+        newListened = trueDuration;
+      }
+
+      await pool.query(
+        `INSERT INTO sd_onboarding_progress
+         (applicant_id, sermon_id, listened_seconds, last_position_seconds, duration_seconds, completed, completed_at, last_heartbeat_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+         ON CONFLICT (applicant_id, sermon_id) DO UPDATE SET
+           listened_seconds = GREATEST(sd_onboarding_progress.listened_seconds, EXCLUDED.listened_seconds),
+           last_position_seconds = EXCLUDED.last_position_seconds,
+           duration_seconds = EXCLUDED.duration_seconds,
+           completed = sd_onboarding_progress.completed OR EXCLUDED.completed,
+           completed_at = COALESCE(sd_onboarding_progress.completed_at, EXCLUDED.completed_at),
+           last_heartbeat_at = EXCLUDED.last_heartbeat_at,
+           updated_at = NOW()`,
+        [
+          applicant.id,
+          trackId,
+          newListened,
+          safeCurrentPos,
+          trueDuration,
+          nowCompleted,
+          nowCompleted && !prevCompleted ? new Date() : (existing?.completed_at || null),
+          now
+        ]
+      );
+
+      await pool.query('UPDATE sd_onboarding_applicants SET last_active_at = NOW() WHERE id = $1', [applicant.id]);
+
+      // Recalculate total completed tracks
+      const allProg = await pool.query(
+        'SELECT sermon_id, completed FROM sd_onboarding_progress WHERE applicant_id = $1',
+        [applicant.id]
+      );
+      const completedSet = new Set(allProg.rows.filter(r => r.completed).map(r => r.sermon_id));
+      const completedCount = tracks.filter(t => completedSet.has(t.trackId)).length;
+      const completedAll = (tracks.length > 0 && completedCount >= tracks.length) || !!applicant.admin_approved;
+
+      let justCompletedAll = false;
+      if (completedAll && !applicant.congrats_email_sent) {
+        justCompletedAll = true;
+        await pool.query(
+          `UPDATE sd_onboarding_applicants
+           SET status = 'completed', completed_at = COALESCE(completed_at, NOW()), congrats_email_sent = TRUE
+           WHERE id = $1`,
+          [applicant.id]
+        );
+        // Auto-add to Sons & Daughters email list cleanly
+        try {
+          await pool.query(
+            `INSERT INTO sd_subscribers (id, email, name, is_active, created_at)
+             VALUES ($1, $2, $3, TRUE, NOW())
+             ON CONFLICT (email) DO NOTHING`,
+            [crypto.randomUUID(), applicant.email, applicant.full_name]
+          );
+        } catch (subErr) {
+          console.warn('SD auto-subscribe error:', subErr.message);
+        }
+        // Send Congratulations + WhatsApp Link email
+        const firstName = (applicant.full_name || 'Beloved').trim().split(/\s+/)[0];
+        sendZeptoEmail(
+          applicant.email,
+          applicant.full_name,
+          `Congratulations, ${firstName}! Welcome to Sons & Daughters of Faith`,
+          buildSdCongratsEmailHtml(applicant.full_name, config.congratsTitle, config.congratsMessage, config.whatsappUrl)
+        ).catch(err => console.warn('SD congrats email error:', err.message));
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        trackId,
+        listenedSeconds: newListened,
+        lastPositionSeconds: safeCurrentPos,
+        durationSeconds: trueDuration,
+        completed: nowCompleted,
+        justCompletedTrack: nowCompleted && !prevCompleted,
+        completedCount,
+        totalTracks: tracks.length,
+        completedAll,
+        justCompletedAll,
+        whatsappUrl: completedAll ? config.whatsappUrl : null
+      });
+    } catch (e) {
+      console.error('SD Onboarding heartbeat error:', e);
+      sendJson(res, 500, { error: 'Failed to save listening progress' });
+    }
+    return;
+  }
+
+  // GET /api/sd-onboarding/admin/overview (Admin Only)
+  if (pathname === '/api/sd-onboarding/admin/overview' && method === 'GET') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const config = await getSdOnboardingConfig();
+      const tracks = await getSdOnboardingTracks(config);
+
+      const appRes = await pool.query('SELECT * FROM sd_onboarding_applicants ORDER BY created_at DESC');
+      const progRes = await pool.query('SELECT * FROM sd_onboarding_progress');
+      const progByApp = new Map();
+      for (const row of progRes.rows) {
+        if (!progByApp.has(row.applicant_id)) progByApp.set(row.applicant_id, {});
+        progByApp.get(row.applicant_id)[row.sermon_id] = {
+          listenedSeconds: Number(row.listened_seconds) || 0,
+          durationSeconds: Number(row.duration_seconds) || 0,
+          completed: !!row.completed
+        };
+      }
+
+      const applicants = appRes.rows.map(app => {
+        const pMap = progByApp.get(app.id) || {};
+        const completedCount = tracks.filter(t => pMap[t.trackId]?.completed).length;
+        const totalListenedSeconds = Object.values(pMap).reduce((sum, p) => sum + (p.listenedSeconds || 0), 0);
+        const completedAll = (tracks.length > 0 && completedCount >= tracks.length) || !!app.admin_approved;
+        return {
+          id: app.id,
+          fullName: app.full_name,
+          phone: app.phone,
+          email: app.email,
+          understanding: app.understanding,
+          status: completedAll ? 'completed' : app.status,
+          adminApproved: !!app.admin_approved,
+          reminderStage: Number(app.reminder_stage) || 0,
+          congratsEmailSent: !!app.congrats_email_sent,
+          completedCount,
+          totalTracks: tracks.length,
+          totalListenedSeconds,
+          completedAt: app.completed_at,
+          lastActiveAt: app.last_active_at,
+          createdAt: app.created_at,
+          progress: pMap
+        };
+      });
+
+      sendJson(res, 200, { config, tracks, applicants });
+    } catch (e) {
+      console.error('SD Onboarding admin overview error:', e);
+      sendJson(res, 500, { error: 'Failed to load Sons & Daughters onboarding data' });
+    }
+    return;
+  }
+
+  // PUT /api/sd-onboarding/admin/config (Admin Only)
+  if (pathname === '/api/sd-onboarding/admin/config' && method === 'PUT') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const body = await getJsonBody(req);
+      const current = await getSdOnboardingConfig();
+      const updated = {
+        ...current,
+        title: typeof body.title === 'string' ? body.title.trim() : current.title,
+        subtitle: typeof body.subtitle === 'string' ? body.subtitle.trim() : current.subtitle,
+        whatsappUrl: typeof body.whatsappUrl === 'string' ? body.whatsappUrl.trim() : current.whatsappUrl,
+        congratsTitle: typeof body.congratsTitle === 'string' ? body.congratsTitle.trim() : current.congratsTitle,
+        congratsMessage: typeof body.congratsMessage === 'string' ? body.congratsMessage.trim() : current.congratsMessage,
+        remindersEnabled: typeof body.remindersEnabled === 'boolean' ? body.remindersEnabled : current.remindersEnabled,
+        requiredPercent: body.requiredPercent !== undefined ? Math.min(99, Math.max(80, Number(body.requiredPercent) || 95)) : current.requiredPercent,
+        sermonIds: Array.isArray(body.sermonIds) && body.sermonIds.length > 0
+          ? body.sermonIds.map(s => String(s).trim()).filter(Boolean)
+          : current.sermonIds
+      };
+      if (pool) {
+        await pool.query(
+          `INSERT INTO sd_onboarding_config (id, config, updated_at)
+           VALUES (1, $1::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET config = EXCLUDED.config, updated_at = NOW()`,
+          [JSON.stringify(updated)]
+        );
+      }
+      sendJson(res, 200, { success: true, config: updated });
+    } catch (e) {
+      console.error('SD Onboarding update config error:', e);
+      sendJson(res, 500, { error: 'Failed to save configuration' });
+    }
+    return;
+  }
+
+  // POST /api/sd-onboarding/admin/applicants/:id/approve (Admin Only manual unlock)
+  if (pathname.match(/^\/api\/sd-onboarding\/admin\/applicants\/([^\/]+)\/approve$/) && method === 'POST') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const id = pathname.split('/')[5];
+      const r = await pool.query('SELECT * FROM sd_onboarding_applicants WHERE id = $1', [id]);
+      if (r.rowCount === 0) {
+        sendJson(res, 404, { error: 'Applicant not found' });
+        return;
+      }
+      const app = r.rows[0];
+      const config = await getSdOnboardingConfig();
+      await pool.query(
+        `UPDATE sd_onboarding_applicants
+         SET admin_approved = TRUE, status = 'completed', completed_at = COALESCE(completed_at, NOW()), congrats_email_sent = TRUE
+         WHERE id = $1`,
+        [id]
+      );
+      try {
+        await pool.query(
+          `INSERT INTO sd_subscribers (id, email, name, is_active, created_at)
+           VALUES ($1, $2, $3, TRUE, NOW())
+           ON CONFLICT (email) DO NOTHING`,
+          [crypto.randomUUID(), app.email, app.full_name]
+        );
+      } catch {}
+      const firstName = (app.full_name || 'Beloved').trim().split(/\s+/)[0];
+      sendZeptoEmail(
+        app.email,
+        app.full_name,
+        `Congratulations, ${firstName}! Welcome to Sons & Daughters of Faith`,
+        buildSdCongratsEmailHtml(app.full_name, config.congratsTitle, config.congratsMessage, config.whatsappUrl)
+      ).catch(err => console.warn('SD manual approve congrats email error:', err.message));
+
+      sendJson(res, 200, { success: true });
+    } catch (e) {
+      console.error('SD Onboarding manual approve error:', e);
+      sendJson(res, 500, { error: 'Failed to approve applicant' });
+    }
+    return;
+  }
+
+  // DELETE /api/sd-onboarding/admin/applicants/:id (Admin Only)
+  if (pathname.match(/^\/api\/sd-onboarding\/admin\/applicants\/([^\/]+)$/) && method === 'DELETE') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const id = pathname.split('/')[5];
+      await pool.query('DELETE FROM sd_onboarding_applicants WHERE id = $1', [id]);
+      sendJson(res, 200, { success: true });
+    } catch (e) {
+      console.error('SD Onboarding delete applicant error:', e);
+      sendJson(res, 500, { error: 'Failed to delete applicant' });
+    }
+    return;
+  }
+
+  // =========================================================================
+  // PARTNER WITH APOSTLE JOSHUA API (/api/partners-apostle/*) — FLUTTERWAVE
+  // =========================================================================
+
+  // GET /api/partners-apostle/public (Public config — NEVER exposes webhook secrets)
+  if (pathname === '/api/partners-apostle/public' && method === 'GET') {
+    try {
+      const cfg = await getApostlePartnerConfig();
+      const rates = await getUsdExchangeRates();
+      let detectedCurrency = 'USD';
+      try {
+        const ip = getClientIp(req);
+        const geo = (!isPrivateOrLocalIp(ip) && geoipLookupLib && typeof geoipLookupLib.lookup === 'function')
+          ? geoipLookupLib.lookup(ip)
+          : null;
+        if (geo && geo.country && COUNTRY_TO_CURRENCY[geo.country]) {
+          detectedCurrency = COUNTRY_TO_CURRENCY[geo.country];
+        }
+      } catch {}
+      sendJson(res, 200, {
+        title: cfg.title,
+        tagline: cfg.tagline,
+        subtitle: cfg.subtitle,
+        commitmentTitle: cfg.commitmentTitle,
+        commitmentBody: cfg.commitmentBody,
+        paymentGateway: 'flutterwave',
+        whatsappDirectUrl: cfg.whatsappDirectUrl,
+        whatsappButtonLabel: cfg.whatsappButtonLabel,
+        whatsappPromptText: cfg.whatsappPromptText,
+        tiers: cfg.tiers || [],
+        rates,
+        detectedCurrency
+      });
+    } catch (e) {
+      console.error('Partner public config error:', e);
+      sendJson(res, 500, { error: 'Failed to load partnership details' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/initiate-flutterwave (Register Partner + Create/Reuse Recurring Plan + Initiate Flutterwave V3 Checkout)
+  if ((pathname === '/api/partners-apostle/initiate-flutterwave' || pathname === '/api/partners-apostle/register') && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const fullName = String(body.fullName || '').trim();
+      const phone = String(body.phone || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const country = String(body.country || '').trim();
+      const birthday = String(body.birthday || '').trim();
+      const frequency = String(body.frequency || 'monthly').toLowerCase() === 'weekly' ? 'weekly' : 'monthly';
+      const tierId = String(body.tierId || '').trim();
+      const tierName = String(body.tierName || 'Kingdom Partner').trim();
+      const pledgedAmount = Math.max(0, Number(body.amount) || 0);
+      const currency = String(body.currency || 'USD').trim().toUpperCase().slice(0, 10);
+      const prayerRequest = String(body.prayerRequest || '').trim();
+      const billingMode = String(body.billingMode || 'auto_renew').toLowerCase() === 'flexible' ? 'flexible' : 'auto_renew';
+
+      if (!fullName || !phone || !email || !email.includes('@')) {
+        sendJson(res, 400, { error: 'Please fill in your full name, WhatsApp phone number, and valid email address.' });
+        return;
+      }
+      if (pledgedAmount <= 0) {
+        sendJson(res, 400, { error: 'Please select a partnership tier or enter an amount greater than 0.' });
+        return;
+      }
+
+      const cfg = await getApostlePartnerConfig();
+      const accountType = cfg.flutterwaveAccount === 'mission' ? 'mission' : 'prophetic';
+      const { clientSecret } = await getPartnerFlutterwaveKeys(accountType);
+      if (!clientSecret) {
+        sendJson(res, 503, { error: 'Flutterwave payment gateway is not configured yet. Please contact the administrator.' });
+        return;
+      }
+
+      const partnerId = `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const upsertRes = await pool.query(
+        `INSERT INTO apostle_partners
+         (id, full_name, phone, email, country, birthday, frequency, tier_id, tier_name, pledged_amount, currency, prayer_request, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW())
+         ON CONFLICT (email) DO UPDATE SET
+           full_name = EXCLUDED.full_name,
+           phone = CASE WHEN EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE apostle_partners.phone END,
+           country = CASE WHEN EXCLUDED.country <> '' THEN EXCLUDED.country ELSE apostle_partners.country END,
+           birthday = CASE WHEN EXCLUDED.birthday <> '' THEN EXCLUDED.birthday ELSE apostle_partners.birthday END,
+           frequency = EXCLUDED.frequency,
+           tier_id = EXCLUDED.tier_id,
+           tier_name = EXCLUDED.tier_name,
+           pledged_amount = EXCLUDED.pledged_amount,
+           currency = EXCLUDED.currency,
+           prayer_request = CASE WHEN EXCLUDED.prayer_request <> '' THEN EXCLUDED.prayer_request ELSE apostle_partners.prayer_request END,
+           updated_at = NOW()
+         RETURNING *`,
+        [partnerId, fullName, phone, email, country, birthday, frequency, tierId, tierName, pledgedAmount, currency, prayerRequest]
+      );
+      const partner = upsertRes.rows[0];
+
+      // Create or reuse a Flutterwave Recurring Payment Plan ONLY when auto_renew mode is chosen
+      const flwPlanId = billingMode === 'auto_renew'
+        ? await getOrCreateFlutterwavePaymentPlan(
+            clientSecret,
+            accountType,
+            pledgedAmount,
+            currency,
+            frequency,
+            tierName
+          )
+        : null;
+
+      const txRef = `JG-PARTNER-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const host = req.headers.host || 'joshuasgeneration.com';
+      const protocol = req.headers['x-forwarded-proto'] || 'https';
+      const redirectUrl = `${protocol}://${host}/partner-with-apostle`;
+
+      const flwPayload = {
+        tx_ref: txRef,
+        amount: pledgedAmount,
+        currency,
+        redirect_url: redirectUrl,
+        customer: {
+          email,
+          name: fullName,
+          phonenumber: phone
+        },
+        meta: {
+          source: 'apostle_partnership',
+          partner_id: partner.id,
+          tier_id: tierId,
+          tier_name: tierName,
+          frequency
+        },
+        customizations: {
+          title: "Apostle Joshua's Partnership Community",
+          description: `${tierName} (${frequency === 'weekly' ? 'Weekly' : 'Monthly'} Partnership)`,
+          logo: 'https://joshuasgeneration.com/favicon.png'
+        }
+      };
+
+      if (flwPlanId) {
+        flwPayload.payment_plan = flwPlanId;
+      }
+
+      const flwRes = await fetch('https://api.flutterwave.com/v3/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${clientSecret}`
+        },
+        body: JSON.stringify(flwPayload)
+      });
+      const flwData = await flwRes.json().catch(() => ({}));
+
+      if (!flwRes.ok || flwData.status !== 'success' || !flwData.data?.link) {
+        console.error('[Partner Flw Initiate] Error:', flwData);
+        sendJson(res, 400, { error: flwData.message || 'Could not start Flutterwave checkout. Please check your amount/currency and try again.' });
+        return;
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        txRef,
+        isRecurringPlan: !!flwPlanId,
+        paymentLink: flwData.data.link,
+        partner: {
+          id: partner.id,
+          fullName: partner.full_name,
+          phone: partner.phone,
+          email: partner.email,
+          frequency: partner.frequency,
+          tierId: partner.tier_id,
+          tierName: partner.tier_name,
+          pledgedAmount: Number(partner.pledged_amount),
+          currency: partner.currency
+        }
+      });
+    } catch (e) {
+      console.error('Partner Flutterwave initiate error:', e);
+      sendJson(res, 500, { error: 'Could not start Flutterwave checkout. Please try again.' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/verify-payment (Verify Flutterwave Redirect Callback + Record Payment + Send Welcome Email)
+  if (pathname === '/api/partners-apostle/verify-payment' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const body = await getJsonBody(req);
+      const transactionId = String(body.transactionId || body.transaction_id || '').trim();
+      const txRef = String(body.txRef || body.tx_ref || '').trim();
+
+      if (!transactionId) {
+        sendJson(res, 400, { error: 'Missing transaction_id' });
+        return;
+      }
+
+      const cfg = await getApostlePartnerConfig();
+      const accountType = cfg.flutterwaveAccount === 'mission' ? 'mission' : 'prophetic';
+      const { clientSecret } = await getPartnerFlutterwaveKeys(accountType);
+      if (!clientSecret) {
+        sendJson(res, 503, { error: 'Flutterwave secret not configured' });
+        return;
+      }
+
+      const verifyRes = await fetch(`https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/verify`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${clientSecret}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      const verifyData = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok || verifyData.status !== 'success' || verifyData.data?.status !== 'successful') {
+        sendJson(res, 400, { error: verifyData.message || 'Payment could not be verified as successful.' });
+        return;
+      }
+
+      const tx = verifyData.data;
+      const email = String(tx.customer?.email || body.email || '').trim().toLowerCase();
+      const fullName = String(tx.customer?.name || body.fullName || email.split('@')[0] || 'Kingdom Partner').trim();
+      const phone = String(tx.customer?.phone_number || body.phone || '').trim();
+      const amount = Number(tx.amount) || 0;
+      const currency = String(tx.currency || 'USD').toUpperCase();
+      const meta = tx.meta || {};
+      const frequency = String(meta.frequency || body.frequency || 'monthly').toLowerCase() === 'weekly' ? 'weekly' : 'monthly';
+      const tierId = String(meta.tier_id || body.tierId || '').trim();
+      const tierName = String(meta.tier_name || body.tierName || 'Kingdom Partner').trim();
+      const flwRef = String(tx.tx_ref || txRef || `flw_${tx.id}`).trim();
+
+      // Upsert partner
+      const newPid = `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const pRes = await pool.query(
+        `INSERT INTO apostle_partners
+         (id, full_name, phone, email, frequency, tier_id, tier_name, pledged_amount, currency, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())
+         ON CONFLICT (email) DO UPDATE SET
+           full_name = CASE WHEN apostle_partners.full_name = '' THEN EXCLUDED.full_name ELSE apostle_partners.full_name END,
+           phone = CASE WHEN apostle_partners.phone = '' AND EXCLUDED.phone <> '' THEN EXCLUDED.phone ELSE apostle_partners.phone END,
+           updated_at = NOW()
+         RETURNING *`,
+        [newPid, fullName, phone, email, frequency, tierId, tierName, amount, currency]
+      );
+      const partner = pRes.rows[0];
+
+      // Deduplicated payment insert
+      const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const insertPay = await pool.query(
+        `INSERT INTO apostle_partner_payments
+         (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave', $7, $8, $9, NOW())
+         ON CONFLICT (selar_reference) DO NOTHING
+         RETURNING id`,
+        [payId, partner.id, email, amount, currency, partner.frequency || frequency, flwRef, `${partner.tier_name} (Flutterwave #${tx.id})`, tx.created_at ? new Date(tx.created_at) : new Date()]
+      );
+
+      const unifiedPartnerBenefits = [
+        'Special monthly prophetic declarations.',
+        'Monthly partner email encouragement and ministry updates.',
+        'Continual prayer covering over your life, family, and seed.',
+        'Exclusive monthly partners’ Zoom prayer meeting with Apostle Joshua.'
+      ];
+      const tierBenefits = unifiedPartnerBenefits;
+
+      // Send Welcome Partner Email ONLY when newly recorded (prevents duplicate emails on page refresh!)
+      if (insertPay.rowCount > 0 && email) {
+        const amountLabel = `${currency} ${amount.toLocaleString()}`;
+        sendZeptoEmail(
+          email,
+          partner.full_name,
+          "Welcome to Apostle Joshua’s Partnership Community!",
+          buildPartnerWelcomeEmailHtml(partner.full_name, partner.frequency, partner.tier_name, amountLabel, tierBenefits, cfg.whatsappDirectUrl)
+        ).catch(err => console.warn('Partner welcome email error:', err.message));
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        txRef: flwRef,
+        paidAt: tx.created_at || new Date().toISOString(),
+        partner: {
+          id: partner.id,
+          fullName: partner.full_name,
+          email: partner.email,
+          phone: partner.phone,
+          frequency: partner.frequency,
+          tierName: partner.tier_name,
+          pledgedAmount: amount,
+          currency
+        },
+        benefits: tierBenefits,
+        whatsappDirectUrl: cfg.whatsappDirectUrl,
+        whatsappButtonLabel: cfg.whatsappButtonLabel,
+        whatsappPromptText: cfg.whatsappPromptText
+      });
+    } catch (e) {
+      console.error('Partner Flutterwave verify error:', e);
+      sendJson(res, 500, { error: 'Failed to verify payment.' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/flutterwave-webhook (Automatic Weekly & Monthly Renewal Tracking!)
+  if (pathname === '/api/partners-apostle/flutterwave-webhook' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const cfg = await getApostlePartnerConfig();
+      const verifHash = String(req.headers['verif-hash'] || '').trim();
+      if (cfg.flutterwaveWebhookHash && verifHash !== cfg.flutterwaveWebhookHash) {
+        sendJson(res, 401, { error: 'Invalid Flutterwave webhook signature' });
+        return;
+      }
+
+      const raw = await getJsonBody(req);
+      const event = String(raw?.event || '').toLowerCase();
+      const data = raw?.data || {};
+      const status = String(data?.status || '').toLowerCase();
+
+      if (status !== 'successful') {
+        sendJson(res, 200, { success: true, ignored: true, reason: `Status is ${status || 'unknown'}` });
+        return;
+      }
+
+      const email = String(data.customer?.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        sendJson(res, 200, { success: true, ignored: true, reason: 'No customer email' });
+        return;
+      }
+
+      // Check whether this charge belongs to an existing partner OR has partnership tx_ref/meta
+      const txRef = String(data.tx_ref || `flw_wh_${data.id || Date.now()}`).trim();
+      const isPartnerTx = txRef.startsWith('JG-PARTNER-') || data.meta?.source === 'apostle_partnership';
+      const existingPartner = await pool.query('SELECT * FROM apostle_partners WHERE LOWER(email) = $1', [email]);
+
+      if (!isPartnerTx && existingPartner.rowCount === 0) {
+        // Regular non-partner donation — ignore cleanly so DonatePage donations stay separate
+        sendJson(res, 200, { success: true, ignored: true, reason: 'Non-partner transaction' });
+        return;
+      }
+
+      const fullName = String(data.customer?.name || existingPartner.rows[0]?.full_name || email.split('@')[0]).trim();
+      const phone = String(data.customer?.phone_number || existingPartner.rows[0]?.phone || '').trim();
+      const amount = Number(data.amount) || 0;
+      const currency = String(data.currency || 'USD').toUpperCase();
+      const frequency = String(data.meta?.frequency || existingPartner.rows[0]?.frequency || 'monthly').toLowerCase() === 'weekly' ? 'weekly' : 'monthly';
+      const tierName = String(data.meta?.tier_name || existingPartner.rows[0]?.tier_name || 'Kingdom Partner').trim();
+
+      let partner = existingPartner.rows[0];
+      if (!partner) {
+        const newPid = `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        const pRes = await pool.query(
+          `INSERT INTO apostle_partners (id, full_name, phone, email, frequency, tier_name, pledged_amount, currency, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+           RETURNING *`,
+          [newPid, fullName, phone, email, frequency, tierName, amount, currency]
+        );
+        partner = pRes.rows[0];
+      }
+
+      const uniqueRef = `flw_${data.id || txRef}`;
+      const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const ins = await pool.query(
+        `INSERT INTO apostle_partner_payments
+         (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'flutterwave_webhook', $7, $8, $9, NOW())
+         ON CONFLICT (selar_reference) DO NOTHING
+         RETURNING id`,
+        [payId, partner.id, email, amount, currency, partner.frequency || frequency, uniqueRef, `Auto-verified Flutterwave (${event || 'charge.completed'})`, data.created_at ? new Date(data.created_at) : new Date()]
+      );
+
+      // If this was a newly logged recurring renewal (2nd+ payment), send a warm thank-you receipt!
+      if (ins.rowCount > 0) {
+        const allPays = await pool.query('SELECT * FROM apostle_partner_payments WHERE partner_id = $1 ORDER BY paid_at DESC', [partner.id]);
+        if (allPays.rowCount >= 2) {
+          const metrics = computePartnerConsistency(partner, allPays.rows);
+          const amountLabel = `${currency} ${amount.toLocaleString()}`;
+          sendZeptoEmail(
+            email,
+            partner.full_name,
+            "Thank You for Your Faithful Partnership Seed!",
+            buildPartnerRenewalThankYouHtml(partner.full_name, amountLabel, metrics.consistencyLabel)
+          ).catch(err => console.warn('Partner renewal email error:', err.message));
+        }
+      }
+
+      console.log(`[Flutterwave Partner Webhook] Recorded ${uniqueRef} for ${email} (${currency} ${amount})`);
+      sendJson(res, 200, { success: true, recorded: true });
+    } catch (e) {
+      console.error('Flutterwave partner webhook error:', e);
+      sendJson(res, 500, { error: 'Failed to process Flutterwave webhook' });
+    }
+    return;
+  }
+
+  // Keep Selar webhook endpoint backwards-compatible as optional secondary source
+  if (pathname === '/api/partners-apostle/selar-webhook' && method === 'POST') {
+    try {
+      if (!pool) {
+        sendJson(res, 500, { error: 'Database unavailable' });
+        return;
+      }
+      const raw = await getJsonBody(req);
+      const payload = (raw && typeof raw.data === 'object' && raw.data) ? raw.data : (raw || {});
+      const customer = (payload.customer && typeof payload.customer === 'object') ? payload.customer : {};
+      const email = String(customer.email || payload.customer_email || payload.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        sendJson(res, 200, { success: true, ignored: true });
+        return;
+      }
+      const fullName = String(customer.name || payload.customer_name || email.split('@')[0]).trim();
+      const phone = String(customer.phone || payload.customer_phone || '').trim();
+      const amount = Math.max(0, Number(payload.amount_paid || payload.amount || 0) || 0);
+      const currency = String(payload.currency || 'USD').toUpperCase();
+      const refId = String(payload.transaction_reference || payload.order_id || `selar_${Date.now()}`).trim();
+      const newPid = `ap_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const pRes = await pool.query(
+        `INSERT INTO apostle_partners (id, full_name, phone, email, frequency, tier_name, pledged_amount, currency, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'monthly', 'Partner', $5, $6, NOW(), NOW())
+         ON CONFLICT (email) DO UPDATE SET updated_at = NOW()
+         RETURNING id, frequency`,
+        [newPid, fullName, phone, email, amount, currency]
+      );
+      await pool.query(
+        `INSERT INTO apostle_partner_payments (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'selar_webhook', $7, 'Selar Payment', NOW(), NOW())
+         ON CONFLICT (selar_reference) DO NOTHING`,
+        [`appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`, pRes.rows[0].id, email, amount, currency, pRes.rows[0].frequency || 'monthly', refId]
+      );
+      sendJson(res, 200, { success: true, recorded: true });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Failed to process webhook' });
+    }
+    return;
+  }
+
+  // GET /api/partners-apostle/admin/overview (Admin Only)
+  if (pathname === '/api/partners-apostle/admin/overview' && method === 'GET') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const cfg = await getApostlePartnerConfig();
+      const partnersRes = await pool.query('SELECT * FROM apostle_partners ORDER BY created_at DESC');
+      const paymentsRes = await pool.query('SELECT * FROM apostle_partner_payments ORDER BY paid_at DESC');
+
+      const paymentsByPartner = new Map();
+      for (const pay of paymentsRes.rows) {
+        if (!paymentsByPartner.has(pay.partner_id)) paymentsByPartner.set(pay.partner_id, []);
+        paymentsByPartner.get(pay.partner_id).push({
+          id: pay.id,
+          amount: Number(pay.amount) || 0,
+          currency: pay.currency || 'USD',
+          frequency: pay.frequency || 'monthly',
+          source: pay.source || 'selar_webhook',
+          selarReference: pay.selar_reference || '',
+          notes: pay.notes || '',
+          paid_at: pay.paid_at
+        });
+      }
+
+      const partners = partnersRes.rows.map(p => {
+        const pList = paymentsByPartner.get(p.id) || [];
+        const metrics = computePartnerConsistency(p, pList);
+        return {
+          id: p.id,
+          fullName: p.full_name,
+          phone: p.phone,
+          email: p.email,
+          country: p.country || '',
+          birthday: p.birthday || '',
+          frequency: p.frequency || 'monthly',
+          tierId: p.tier_id || '',
+          tierName: p.tier_name || 'Custom Partner',
+          pledgedAmount: Number(p.pledged_amount) || 0,
+          currency: p.currency || 'USD',
+          prayerRequest: p.prayer_request || '',
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+          payments: pList,
+          ...metrics
+        };
+      });
+
+      const stats = {
+        total: partners.length,
+        consistent: partners.filter(p => p.consistencyStatus === 'consistent').length,
+        dueSoon: partners.filter(p => p.consistencyStatus === 'due_soon').length,
+        inconsistent: partners.filter(p => p.consistencyStatus === 'inconsistent').length,
+        newPending: partners.filter(p => p.consistencyStatus === 'new_pending').length,
+        totalPayments: paymentsRes.rowCount
+      };
+
+      sendJson(res, 200, { config: cfg, partners, stats });
+    } catch (e) {
+      console.error('Partner admin overview error:', e);
+      sendJson(res, 500, { error: 'Failed to load partners overview' });
+    }
+    return;
+  }
+
+  // PUT /api/partners-apostle/admin/config (Admin Only)
+  if (pathname === '/api/partners-apostle/admin/config' && method === 'PUT') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const body = await getJsonBody(req);
+      const current = await getApostlePartnerConfig();
+      const updated = {
+        ...current,
+        title: typeof body.title === 'string' ? body.title.trim() : current.title,
+        tagline: typeof body.tagline === 'string' ? body.tagline.trim() : current.tagline,
+        subtitle: typeof body.subtitle === 'string' ? body.subtitle.trim() : current.subtitle,
+        commitmentTitle: typeof body.commitmentTitle === 'string' ? body.commitmentTitle.trim() : current.commitmentTitle,
+        commitmentBody: typeof body.commitmentBody === 'string' ? body.commitmentBody.trim() : current.commitmentBody,
+        paymentGateway: 'flutterwave',
+        flutterwaveAccount: body.flutterwaveAccount === 'mission' ? 'mission' : 'prophetic',
+        flutterwaveWebhookHash: typeof body.flutterwaveWebhookHash === 'string' ? body.flutterwaveWebhookHash.trim() : (current.flutterwaveWebhookHash || ''),
+        whatsappDirectUrl: typeof body.whatsappDirectUrl === 'string' ? body.whatsappDirectUrl.trim() : current.whatsappDirectUrl,
+        whatsappButtonLabel: typeof body.whatsappButtonLabel === 'string' ? body.whatsappButtonLabel.trim() : current.whatsappButtonLabel,
+        whatsappPromptText: typeof body.whatsappPromptText === 'string' ? body.whatsappPromptText.trim() : current.whatsappPromptText,
+        tiers: Array.isArray(body.tiers) && body.tiers.length > 0 ? body.tiers : current.tiers
+      };
+      if (pool) {
+        await pool.query(
+          `INSERT INTO apostle_partner_config (id, config, updated_at)
+           VALUES (1, $1::jsonb, NOW())
+           ON CONFLICT (id) DO UPDATE SET config = EXCLUDED.config, updated_at = NOW()`,
+          [JSON.stringify(updated)]
+        );
+      }
+      sendJson(res, 200, { success: true, config: updated });
+    } catch (e) {
+      console.error('Partner config save error:', e);
+      sendJson(res, 500, { error: 'Failed to save partner settings' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/admin/partners/:id/payments (Admin Only — manual payment record)
+  if (pathname.match(/^\/api\/partners-apostle\/admin\/partners\/([^\/]+)\/payments$/) && method === 'POST') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const partnerId = pathname.split('/')[5];
+      const pRes = await pool.query('SELECT * FROM apostle_partners WHERE id = $1', [partnerId]);
+      if (pRes.rowCount === 0) {
+        sendJson(res, 404, { error: 'Partner not found' });
+        return;
+      }
+      const partner = pRes.rows[0];
+      const body = await getJsonBody(req);
+      const amount = Math.max(0, Number(body.amount) || Number(partner.pledged_amount) || 0);
+      const currency = String(body.currency || partner.currency || 'USD').trim().toUpperCase();
+      const notes = String(body.notes || 'Recorded by Admin').trim();
+      const paidAt = body.paidAt && !Number.isNaN(new Date(body.paidAt).getTime()) ? new Date(body.paidAt) : new Date();
+      const payId = `appay_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const manualRef = `manual_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+      await pool.query(
+        `INSERT INTO apostle_partner_payments
+         (id, partner_id, email, amount, currency, frequency, source, selar_reference, notes, paid_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'manual', $7, $8, $9, NOW())`,
+        [payId, partner.id, partner.email, amount, currency, partner.frequency || 'monthly', manualRef, notes, paidAt]
+      );
+      sendJson(res, 200, { success: true, paymentId: payId });
+    } catch (e) {
+      console.error('Partner manual payment error:', e);
+      sendJson(res, 500, { error: 'Failed to record payment' });
+    }
+    return;
+  }
+
+  // DELETE /api/partners-apostle/admin/partners/:id (Admin Only)
+  if (pathname.match(/^\/api\/partners-apostle\/admin\/partners\/([^\/]+)$/) && method === 'DELETE') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const partnerId = pathname.split('/')[5];
+      await pool.query('DELETE FROM apostle_partners WHERE id = $1', [partnerId]);
+      sendJson(res, 200, { success: true });
+    } catch (e) {
+      console.error('Partner delete error:', e);
+      sendJson(res, 500, { error: 'Failed to delete partner' });
+    }
+    return;
+  }
+
+  // POST /api/partners-apostle/admin/send-email (Admin Only — Monthly Partners Meeting invites & broadcasts)
+  if (pathname === '/api/partners-apostle/admin/send-email' && method === 'POST') {
+    const authUser = await getAuthenticatedUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'superadmin')) {
+      sendJson(res, 401, { error: 'Admin authentication required' });
+      return;
+    }
+    try {
+      const body = await getJsonBody(req);
+      const subject = String(body.subject || '').trim();
+      const messageHtml = String(body.htmlBody || body.message || '').trim();
+      const segment = String(body.segment || 'all').trim(); // all | consistent | due_soon | inconsistent | weekly | monthly
+      const testEmail = String(body.testEmail || '').trim();
+
+      if (!subject || !messageHtml) {
+        sendJson(res, 400, { error: 'Subject and email message are required.' });
+        return;
+      }
+
+      const wrappedHtml = `
+        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden;">
+          <div style="background: #0b1329; padding: 26px 24px; text-align: center;">
+            <h1 style="color: #ffffff; margin: 0; font-size: 20px;">Apostle Joshua's Kingdom Partners</h1>
+            <p style="color: #fbbf24; margin: 6px 0 0 0; font-size: 12px; font-weight: bold;">Joshua's Generation Partners Desk</p>
+          </div>
+          <div style="padding: 26px 24px; color: #1f2937; font-size: 15px; line-height: 1.65;">
+            ${messageHtml}
+          </div>
+        </div>
+      `;
+
+      if (testEmail) {
+        const sent = await sendZeptoEmail(testEmail, 'Partner Test', `[TEST] ${subject}`, wrappedHtml);
+        if (!sent || !sent.success) {
+          sendJson(res, 500, { error: sent?.error || 'Failed to send test email' });
+          return;
+        }
+        sendJson(res, 200, { success: true, message: `Test email sent to ${testEmail}` });
+        return;
+      }
+
+      const partnersRes = await pool.query('SELECT * FROM apostle_partners ORDER BY created_at DESC');
+      const paymentsRes = await pool.query('SELECT * FROM apostle_partner_payments ORDER BY paid_at DESC');
+      const payByP = new Map();
+      for (const pay of paymentsRes.rows) {
+        if (!payByP.has(pay.partner_id)) payByP.set(pay.partner_id, []);
+        payByP.get(pay.partner_id).push(pay);
+      }
+
+      const targets = partnersRes.rows.filter(p => {
+        if (segment === 'all') return true;
+        if (segment === 'weekly') return p.frequency === 'weekly';
+        if (segment === 'monthly') return p.frequency === 'monthly';
+        if (segment.startsWith('tier:')) {
+          const targetTier = segment.slice(5).toLowerCase();
+          return String(p.tier_name || '').toLowerCase().includes(targetTier);
+        }
+        const metrics = computePartnerConsistency(p, payByP.get(p.id) || []);
+        return metrics.consistencyStatus === segment;
+      });
+
+      if (targets.length === 0) {
+        sendJson(res, 400, { error: `No partners found matching the "${segment}" filter.` });
+        return;
+      }
+
+      await recordEmailHistory({
+        subject,
+        htmlBody: wrappedHtml,
+        recipientType: `apostle-partners-${segment}`,
+        recipientCount: targets.length,
+        sendMode: 'broadcast'
+      });
+
+      sendJson(res, 200, {
+        success: true,
+        recipientCount: targets.length,
+        message: `Sending email to ${targets.length} partner(s) in the background!`
+      });
+
+      // Async background send with 200ms pacing
+      (async () => {
+        let ok = 0, fail = 0;
+        for (const t of targets) {
+          const personalized = wrappedHtml.replace(/\{\{\s*name\s*\}\}/gi, escapeHtmlBasic(t.full_name || 'Beloved Partner'));
+          const resSend = await sendZeptoEmail(t.email, t.full_name || 'Partner', subject, personalized);
+          if (resSend && resSend.success) ok++;
+          else fail++;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        console.log(`[Apostle Partners Email] Complete (${segment}): total=${targets.length}, ok=${ok}, fail=${fail}`);
+      })().catch(err => console.error('[Apostle Partners Email] Crash:', err));
+    } catch (e) {
+      console.error('Partner send email error:', e);
+      sendJson(res, 500, { error: 'Failed to send partner email' });
     }
     return;
   }
@@ -8302,4 +10486,7 @@ except Exception as e:
 
 server.listen(PORT, () => {
   console.log(`Joshua Generation API Server running on port ${PORT}`);
+  // Gentle hourly background check for Sons & Daughters onboarding reminder emails (Day 3 & Day 7)
+  setTimeout(() => runSdOnboardingReminders(), 60 * 1000);
+  setInterval(() => runSdOnboardingReminders(), 60 * 60 * 1000);
 });

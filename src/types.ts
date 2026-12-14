@@ -239,5 +239,153 @@ export interface PrayerWatchConfig {
   watches: PrayerWatchItem[];
 }
 
+export interface SdOnboardingTrack {
+  trackId: string;
+  sermonId: string;
+  teachingNumber: number;
+  title: string;
+  baseTitle: string;
+  partLabel?: string;
+  speaker: string;
+  duration: string;
+  durationSeconds: number;
+  audioUrl: string;
+  thumbnail?: string;
+}
+
+export interface SdTrackProgress {
+  listenedSeconds: number;
+  lastPositionSeconds: number;
+  durationSeconds: number;
+  completed: boolean;
+  completedAt?: string | null;
+}
+
+export interface SdOnboardingSession {
+  token: string;
+  applicant: {
+    id: string;
+    fullName: string;
+    phone: string;
+    email: string;
+    understanding: string;
+    status: string;
+    adminApproved: boolean;
+    completedAt?: string | null;
+    createdAt?: string | null;
+  };
+  config: {
+    title: string;
+    subtitle: string;
+    congratsTitle: string;
+    congratsMessage: string;
+    requiredPercent: number;
+  };
+  tracks: SdOnboardingTrack[];
+  progress: Record<string, SdTrackProgress>;
+  completedCount: number;
+  totalTracks: number;
+  completedAll: boolean;
+  whatsappUrl: string | null;
+}
+
+export interface SdOnboardingAdminConfig {
+  title: string;
+  subtitle: string;
+  whatsappUrl: string;
+  congratsTitle: string;
+  congratsMessage: string;
+  remindersEnabled: boolean;
+  requiredPercent: number;
+  sermonIds: string[];
+}
+
+export interface SdOnboardingAdminApplicant {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  understanding: string;
+  status: string;
+  adminApproved: boolean;
+  reminderStage: number;
+  congratsEmailSent: boolean;
+  completedCount: number;
+  totalTracks: number;
+  totalListenedSeconds: number;
+  completedAt?: string | null;
+  lastActiveAt?: string | null;
+  createdAt?: string | null;
+  progress: Record<string, { listenedSeconds: number; durationSeconds: number; completed: boolean }>;
+}
+
+export interface ApostlePartnerTier {
+  id: string;
+  label: string;
+  frequency: 'weekly' | 'monthly';
+  amountUsd: number;
+  priceNote?: string;
+  featured?: boolean;
+  description: string;
+  benefits?: string[];
+  selarUrl?: string;
+}
+
+export interface ApostlePartnerPublicConfig {
+  title: string;
+  tagline?: string;
+  subtitle: string;
+  commitmentTitle?: string;
+  commitmentBody?: string;
+  paymentGateway?: string;
+  whatsappDirectUrl: string;
+  whatsappButtonLabel: string;
+  whatsappPromptText: string;
+  tiers: ApostlePartnerTier[];
+  rates?: Record<string, number>;
+  detectedCurrency?: string;
+}
+
+export interface ApostlePartnerAdminConfig extends ApostlePartnerPublicConfig {
+  flutterwaveAccount?: 'prophetic' | 'mission';
+  flutterwaveWebhookHash?: string;
+}
+
+export interface ApostlePartnerPayment {
+  id: string;
+  amount: number;
+  currency: string;
+  frequency: string;
+  source: string;
+  selarReference: string;
+  notes: string;
+  paid_at: string;
+}
+
+export interface ApostlePartnerRecord {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  country: string;
+  birthday?: string;
+  frequency: 'weekly' | 'monthly';
+  tierId: string;
+  tierName: string;
+  pledgedAmount: number;
+  currency: string;
+  prayerRequest: string;
+  createdAt: string;
+  updatedAt: string;
+  payments: ApostlePartnerPayment[];
+  paymentCount: number;
+  lastPaidAt: string | null;
+  daysSinceLastPayment: number | null;
+  streak: number;
+  consistencyStatus: 'consistent' | 'due_soon' | 'inconsistent' | 'new_pending';
+  consistencyLabel: string;
+  totalsByCurrency: Record<string, number>;
+}
+
 
 

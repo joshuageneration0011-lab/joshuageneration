@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, X, Search, Heart, BookOpen, Tv, Home, Library, Gift, Shield, Radio, Mail, Sparkles, Target } from 'lucide-react';
+import { Menu, X, Search, Heart, BookOpen, Tv, Home, Library, Gift, Shield, Radio, Mail, Sparkles, Target, Users } from 'lucide-react';
 import { cn } from '@/utils/cn';
 import type { Page } from '@/App';
 import LovePopup from './LovePopup';
@@ -15,6 +15,7 @@ const navLinks = [
   { name: 'AI Studio', href: '/createimage', icon: Sparkles, page: 'createimage' as Page },
   // { name: 'Partnership', href: '/partnership', icon: Heart, page: 'partnership' as Page },
   { name: 'Events', href: '#events', icon: Gift },
+  { name: 'Join Sons & Daughters', href: '/join-sons-and-daughters', icon: Users, page: 'join-sons-and-daughters' as Page },
   // { name: 'School of the Prophet', href: 'https://sop.joshuasgeneration.com', icon: Shield, external: true },
 ];
 
@@ -100,6 +101,9 @@ export default function Navbar({
       }
       if (link.page === 'sermons') {
         return currentPage === 'sermons' || currentPage === 'podcast';
+      }
+      if (link.page === 'join-sons-and-daughters') {
+        return currentPage === 'join-sons-and-daughters' || currentPage === 'sons-and-daughters-of-faith';
       }
       return currentPage === link.page;
     }
@@ -311,7 +315,7 @@ export default function Navbar({
         <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setIsOpen(false)} />
         <div
           className={cn(
-            'absolute top-20 left-4 right-4 bg-white rounded-2xl shadow-soft-lg border border-gray-100 p-6 transition-all duration-300',
+            'absolute top-20 left-4 right-4 bg-white rounded-2xl shadow-soft-lg border border-gray-100 p-6 max-h-[calc(100vh-6rem)] overflow-y-auto transition-all duration-300',
             isOpen ? 'translate-y-0' : '-translate-y-4'
           )}
         >
