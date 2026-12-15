@@ -1036,6 +1036,22 @@ function buildSdCongratsEmailHtml(fullName, congratsTitle, congratsMessage, what
           </a>
         </div>
         <p style="font-size: 13px; color: #6b7280;">If the button does not open automatically, copy and paste this link into your browser:<br/><a href="${whatsappUrl}" style="color: #059669;">${whatsappUrl}</a></p>
+
+        <div style="text-align: left; background: #fffbeb; border: 1px solid #fde68a; border-radius: 14px; padding: 20px 22px; margin: 26px 0 18px 0; color: #1f2937; font-size: 15px; line-height: 1.65;">
+          <p style="margin: 0 0 12px 0; font-weight: bold; color: #0b1329; font-size: 15px; letter-spacing: 0.2px;">SONS AND DAUGHTERS NETWORK — IMPORTANT INFORMATION</p>
+          <p style="margin: 0 0 12px 0;">Our Sons and Daughters Network meeting holds every Saturday at <strong>7:00 PM WAT, live on Zoom.</strong></p>
+          <p style="margin: 0 0 12px 0;">Please ensure you <strong>SET A RECURRING ALARM FOR EVERY SATURDAY</strong> so you do not forget or miss any meeting. Make this a priority in your weekly schedule.</p>
+          <p style="margin: 0;">The Zoom link for each meeting will be shared in the group.</p>
+        </div>
+
+        <div style="text-align: left; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px 22px; margin: 0 0 24px 0; color: #1f2937; font-size: 15px; line-height: 1.65;">
+          <p style="margin: 0 0 12px 0; font-weight: bold; color: #0b1329; font-size: 15px; letter-spacing: 0.2px;">ACCESS TO APOSTLE JOSHUA'S PERSONAL WHATSAPP LINE</p>
+          <p style="margin: 0 0 10px 0;">You also have access to Apostle Joshua’s personal WhatsApp line.</p>
+          <p style="margin: 0 0 12px 0; font-size: 18px; font-weight: bold; color: #0b1329;"><strong>+234 902 685 1232</strong></p>
+          <p style="margin: 0 0 12px 0;">Kindly treat this number as strictly confidential. Please do not share or distribute it to anyone without his permission.</p>
+          <p style="margin: 0; font-weight: bold; color: #0b1329;">God bless you.</p>
+        </div>
+
         <p style="margin-bottom: 0;">Welcome home!<br/><strong>Apostle Joshua Iyemifokhae &amp; Joshua's Generation</strong></p>
       </div>
     </div>
@@ -6585,19 +6601,33 @@ Joshua's Generation`;
         insertedNew = ins.rowCount > 0;
       }
 
-      // If this was a newly logged recurring renewal (2nd+ payment), send a warm thank-you receipt!
-      if (insertedNew) {
-        const allPays = await pool.query('SELECT * FROM apostle_partner_payments WHERE partner_id = $1 ORDER BY paid_at DESC', [partner.id]);
-        if (allPays.rowCount >= 2) {
-          const metrics = computePartnerConsistency(partner, allPays.rows);
-          const amountLabel = `${currency} ${amount.toLocaleString()}`;
-          sendZeptoEmail(
-            email,
+      // Send the full Partnership Thank-You Email (amount, prophetic declaration, benefits & WhatsApp link)
+      // on EVERY newly recorded payment (1st-time AND repeat/renewal), whether webhook or redirect arrives first!
+      if (insertedNew && email) {
+        const allPays = await pool.query('SELECT id FROM apostle_partner_payments WHERE partner_id = $1', [partner.id]);
+        const amountLabel = `${currency} ${amount.toLocaleString()}`;
+        const unifiedPartnerBenefits = [
+          'Special monthly prophetic declarations.',
+          'Monthly partner email encouragement and ministry updates.',
+          'Continual prayer covering over your life, family, and seed.',
+          'Exclusive monthly partners’ Zoom prayer meeting with Apostle Joshua.'
+        ];
+        const subject = allPays.rowCount <= 1
+          ? "Welcome to Apostle Joshua’s Partnership Community!"
+          : "Thank You for Your Faithful Partnership Seed!";
+        sendZeptoEmail(
+          email,
+          partner.full_name,
+          subject,
+          buildPartnerWelcomeEmailHtml(
             partner.full_name,
-            "Thank You for Your Faithful Partnership Seed!",
-            buildPartnerRenewalThankYouHtml(partner.full_name, amountLabel, metrics.consistencyLabel)
-          ).catch(err => console.warn('Partner renewal email error:', err.message));
-        }
+            partner.frequency || frequency,
+            partner.tier_name,
+            amountLabel,
+            unifiedPartnerBenefits,
+            cfg.whatsappDirectUrl
+          )
+        ).catch(err => console.warn('Partner webhook thank-you email error:', err.message));
       }
 
       console.log(`[Flutterwave Partner Webhook] Processed ref=${canonicalRef} (new=${insertedNew}) for ${email} (${currency} ${amount})`);
